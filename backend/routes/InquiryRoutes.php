@@ -1,5 +1,10 @@
 <?php
-/* Inquiry endpoints: /inquiries */
+/*
+ * Inquiry endpoints: /inquiries
+ *   POST /inquiries          everyone (a logged-in customer's inquiry is linked to their account)
+ *   GET  /inquiries/mine     the logged-in user's own inquiries (Profile page)
+ *   everything else          admins only (the dashboard)
+ */
 
 require_once __DIR__ . '/BaseRoutes.php';
 
@@ -9,12 +14,13 @@ class InquiryRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /inquiries', [self::class, 'getAll']);
-        Flight::route('GET /inquiries/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('POST /inquiries', [self::class, 'create']);
-        Flight::route('PUT /inquiries/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /inquiries/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /inquiries/@id:[0-9]+', [self::class, 'delete']);
+        self::route('POST /inquiries', [self::class, 'create'], self::OPTIONAL);
+        self::route('GET /inquiries/mine', [self::class, 'getMine'], self::USER);
+        self::route('GET /inquiries', [self::class, 'getAll'], self::ADMIN);
+        self::route('GET /inquiries/@id:[0-9]+', [self::class, 'getOne'], self::ADMIN);
+        self::route('PUT /inquiries/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /inquiries/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /inquiries/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): InquiryService
@@ -22,7 +28,29 @@ class InquiryRoutes extends BaseRoutes
         return Flight::inquiryService();
     }
 
-    #[OA\Get(path: '/inquiries', tags: ['Inquiries'], summary: 'List inquiries, newest first',
+    #[OA\Post(path: '/inquiries', tags: ['Inquiries'], summary: 'Send an inquiry (contact form). The status is always "new".',
+        description: 'Guests can send without a token. With a token, the inquiry is linked to the logged-in user (user_id comes from the token, not from the body).',
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/Inquiry')),
+        responses: [
+            new OA\Response(response: 201, description: 'Created', content: new OA\JsonContent(ref: '#/components/schemas/Inquiry')),
+            new OA\Response(response: 400, ref: '#/components/responses/BadRequest'),
+        ])]
+    public static function create(): void
+    {
+        $user = self::currentUser();
+        self::send(self::service()->send(self::body(), $user ? (int) $user['id'] : null), 201);
+    }
+
+    #[OA\Get(path: '/inquiries/mine', tags: ['Inquiries'], summary: 'The inquiries the logged-in user has sent, newest first',
+        responses: [
+            new OA\Response(response: 200, description: 'The inquiries', content: new OA\JsonContent(type: 'array', items: new OA\Items(ref: '#/components/schemas/Inquiry'))),
+        ])]
+    public static function getMine(): void
+    {
+        self::send(self::service()->getMine((int) self::currentUser()['id']));
+    }
+
+    #[OA\Get(path: '/inquiries', tags: ['Inquiries'], summary: 'List all inquiries, newest first',
         parameters: [new OA\Parameter(name: 'status', in: 'query', required: false, description: 'Only this status', schema: new OA\Schema(type: 'string', enum: ['new', 'in_progress', 'answered', 'closed']))],
         responses: [
             new OA\Response(response: 200, description: 'The inquiries', content: new OA\JsonContent(type: 'array', items: new OA\Items(ref: '#/components/schemas/Inquiry'))),
@@ -42,17 +70,6 @@ class InquiryRoutes extends BaseRoutes
     public static function getOne(string $id): void
     {
         self::send(self::service()->getById((int) $id));
-    }
-
-    #[OA\Post(path: '/inquiries', tags: ['Inquiries'], summary: 'Send an inquiry (contact form). The status is always "new".',
-        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/Inquiry')),
-        responses: [
-            new OA\Response(response: 201, description: 'Created', content: new OA\JsonContent(ref: '#/components/schemas/Inquiry')),
-            new OA\Response(response: 400, ref: '#/components/responses/BadRequest'),
-        ])]
-    public static function create(): void
-    {
-        self::send(self::service()->create(self::body()), 201);
     }
 
     #[OA\Put(path: '/inquiries/{id}', tags: ['Inquiries'], summary: 'Replace an inquiry (all required fields)',

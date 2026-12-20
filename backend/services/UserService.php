@@ -6,7 +6,7 @@
  * - E-mails are unique.
  * - The last admin cannot be deleted or turned into a customer, so the site always has an admin.
  *
- * Registration and login with JWT come in Milestone 4 (AuthService).
+ * Registration and login with JWT are in AuthService.
  */
 
 require_once __DIR__ . '/BaseService.php';
@@ -28,6 +28,18 @@ class UserService extends BaseService
     {
         $this->getById($userId);
         return $this->inquiryDao->getForUser($userId);
+    }
+
+    /**
+     * PUT/PATCH /users/me – a logged-in user changes their own profile.
+     * The role cannot be changed here (otherwise a customer could make themselves admin).
+     */
+    public function updateOwnProfile(int $userId, array $data, bool $partial): array
+    {
+        if (array_key_exists('role', $data)) {
+            throw new ValidationException(['role' => 'You cannot change your own role.']);
+        }
+        return $this->update($userId, $data, $partial);
     }
 
     protected function validate(array $data, bool $partial, ?int $id): array
@@ -57,7 +69,7 @@ class UserService extends BaseService
         if (isset($clean['email'])) {
             $existing = $this->dao->getByEmail($clean['email']);
             if ($existing !== null && (int) $existing['id'] !== $id) {
-                throw new ConflictException('An account with this e-mail already exists.');
+                throw new ConflictException('An account with this e-mail already exists.', 'email');
             }
         }
 

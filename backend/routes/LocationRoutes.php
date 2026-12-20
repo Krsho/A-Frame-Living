@@ -15,16 +15,16 @@ class LocationRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /locations', [self::class, 'getAll']);
-        Flight::route('GET /locations/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('POST /locations', [self::class, 'create']);
-        Flight::route('PUT /locations/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /locations/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /locations/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /locations', [self::class, 'getAll']);
+        self::route('GET /locations/@id:[0-9]+', [self::class, 'getOne']);
+        self::route('POST /locations', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /locations/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /locations/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /locations/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
 
-        Flight::route('GET /geocode', [self::class, 'lookup']);
-        Flight::route('POST /locations/@id:[0-9]+/geocode', [self::class, 'geocode']);
-        Flight::route('POST /locations/geocode-missing', [self::class, 'geocodeMissing']);
+        self::route('GET /geocode', [self::class, 'lookup'], self::ADMIN);
+        self::route('POST /locations/@id:[0-9]+/geocode', [self::class, 'geocode'], self::ADMIN);
+        self::route('POST /locations/geocode-missing', [self::class, 'geocodeMissing'], self::ADMIN);
     }
 
     private static function service(): LocationService

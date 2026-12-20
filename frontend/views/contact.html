@@ -1,4 +1,4 @@
-<!-- Contact view. Details come from js/data/company.js; the form is handled by js/views/contact.js -->
+<!-- Contact view. The company details come from the API (GET /company); the form is handled by js/views/contact.js -->
 
 <section class="section">
   <div class="container">
@@ -63,19 +63,17 @@
 
           <div class="form__footer">
             <button class="btn btn--primary" type="submit" data-submit>Send message</button>
-            <p class="form__note">
-              Demo version: messages are not sent yet. The form will be connected to our server in a later phase.
+            <p class="form__note" data-account-note>
+              Logged-in customers can follow their inquiries on <a href="#/profile">My account</a>.
             </p>
           </div>
         </form>
 
         <div class="notice notice--success contact-success" data-contact-success hidden>
           <h2 class="contact-success__title" tabindex="-1">Thank you, <span data-success-name></span>!</h2>
-          <p>
-            <strong>Demo only – your message was not sent.</strong>
-            The contact form will start delivering messages once it is connected to our server in a later phase.
-          </p>
-          <p>This is what would have been sent:</p>
+          <p><strong>Your message has been sent.</strong> We will get back to you by e-mail.</p>
+          <p data-success-account hidden>You can follow its status on <a href="#/profile">My account</a>.</p>
+          <p>This is what you sent:</p>
           <dl class="contact-success__summary" data-success-summary></dl>
           <button class="btn btn--outline" type="button" data-send-another>Send another message</button>
         </div>

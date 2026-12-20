@@ -36,29 +36,36 @@ class HouseModelService extends BaseService
     // ---------------------------------------------------------------
 
     /**
-     * Models for the catalogue, smallest first, each with its prices and main photo.
-     * Inactive models are only included when $includeInactive is true (for the admin).
+     * Models for the catalogue, smallest first, each with its prices, features,
+     * main photo and number of photos.
+     * Hidden models (is_active = 0) are only included when $includeInactive is true (for the admin).
      */
     public function getCatalogue(bool $includeInactive): array
     {
         $models = $includeInactive ? $this->dao->getAll('area_m2') : $this->dao->getActive();
 
-        foreach ($models as &$model) {
-            $model['prices'] = $this->priceDao->getForModel((int) $model['id']);
-            $images = $this->imageDao->getForModel((int) $model['id']);
+        return array_map(function (array $model): array {
+            $id = (int) $model['id'];
+            $images = $this->imageDao->getForModel($id);
+            $model['prices'] = $this->priceDao->getForModel($id);
+            $model['features'] = $this->modelFeatureDao->getFeaturesForModel($id);
             $model['main_image'] = $images[0] ?? null;
-        }
-        return $models;
+            $model['image_count'] = count($images);
+            return $model;
+        }, $models);
     }
 
-    /** One model by id (e.g. "2") or slug (e.g. "norway"), with prices, features, photos and projects. */
-    public function getDetails(string $idOrSlug): array
+    /**
+     * One model by id (e.g. "2") or slug (e.g. "norway"), with prices, features, photos and projects.
+     * A hidden model is "not found" for visitors; only the admin ($includeInactive) can open it.
+     */
+    public function getDetails(string $idOrSlug, bool $includeInactive = false): array
     {
         $model = ctype_digit($idOrSlug)
             ? $this->dao->getById((int) $idOrSlug)
             : $this->dao->getBySlug($idOrSlug);
 
-        if ($model === null) {
+        if ($model === null || (!$model['is_active'] && !$includeInactive)) {
             throw new NotFoundException('House model not found.');
         }
 
@@ -94,7 +101,7 @@ class HouseModelService extends BaseService
         if (isset($clean['slug'])) {
             $existing = $this->dao->getBySlug($clean['slug']);
             if ($existing !== null && (int) $existing['id'] !== $id) {
-                throw new ConflictException('A house model with this slug already exists.');
+                throw new ConflictException('A house model with this slug already exists.', 'slug');
             }
         }
     }

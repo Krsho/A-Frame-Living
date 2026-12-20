@@ -15,9 +15,13 @@ use OpenApi\Attributes as OA;
     version: '1.0.0',
     title: 'A-Frame Living API',
     description: 'REST API of A-Frame Living (university web programming project). '
-        . 'All requests and responses use JSON. Authentication with JWT and role checks are added in Milestone 4; '
-        . 'until then every endpoint is open.'
+        . 'All requests and responses use JSON. '
+        . 'Reading is public; changing data needs a login. To try a protected endpoint: call POST /auth/login '
+        . '(e.g. admin@aframe-living.example / Admin123!), copy the token from the answer, click "Authorize" '
+        . 'and paste it. Endpoints with a lock need a token; "Admin only" endpoints need the admin role.'
 )]
+#[OA\SecurityScheme(securityScheme: 'bearerAuth', type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'The token from POST /auth/login, sent as "Authorization: Bearer <token>"')]
+#[OA\Tag(name: 'Authentication', description: 'Register and log in (JWT)')]
 #[OA\Tag(name: 'House models', description: 'The four A-frame models with prices, features and photos')]
 #[OA\Tag(name: 'Packages', description: 'ROH BAU and Turnkey')]
 #[OA\Tag(name: 'Features', description: 'Rooms and features such as "Kitchen" or "Fireplace"')]
@@ -26,12 +30,15 @@ use OpenApi\Attributes as OA;
 #[OA\Tag(name: 'Inquiries', description: 'Messages from the contact form')]
 #[OA\Tag(name: 'Users', description: 'Customer and admin accounts')]
 #[OA\Tag(name: 'FAQ', description: 'Questions and answers for the FAQ page')]
+#[OA\Tag(name: 'Company', description: 'The company contact details')]
 #[OA\Tag(name: 'External API', description: 'OpenStreetMap Nominatim (geocoding)')]
 // ---------------------------------------------------------------------
 // Common responses and parameters
 // ---------------------------------------------------------------------
 #[OA\Parameter(parameter: 'id', name: 'id', in: 'path', required: true, description: 'Numeric id of the row', schema: new OA\Schema(type: 'integer', minimum: 1), example: 1)]
 #[OA\Response(response: 'BadRequest', description: 'Invalid data. "details" has one message per invalid field.', content: new OA\JsonContent(ref: '#/components/schemas/ValidationError'))]
+#[OA\Response(response: 'Unauthorized', description: 'Not logged in: the token is missing, invalid or expired', content: new OA\JsonContent(ref: '#/components/schemas/Error'))]
+#[OA\Response(response: 'Forbidden', description: 'Logged in, but the role is not allowed to do this', content: new OA\JsonContent(ref: '#/components/schemas/Error'))]
 #[OA\Response(response: 'NotFound', description: 'The row does not exist', content: new OA\JsonContent(ref: '#/components/schemas/Error'))]
 #[OA\Response(response: 'Conflict', description: 'The request clashes with existing data (e.g. a duplicate value, or the row is still in use)', content: new OA\JsonContent(ref: '#/components/schemas/Error'))]
 #[OA\Response(response: 'Deleted', description: 'Deleted', content: new OA\JsonContent(ref: '#/components/schemas/Message'))]
@@ -121,7 +128,9 @@ class ModelImageSchema
     new OA\Schema(ref: '#/components/schemas/HouseModel'),
     new OA\Schema(properties: [
         new OA\Property(property: 'prices', type: 'array', items: new OA\Items(ref: '#/components/schemas/ModelPrice')),
+        new OA\Property(property: 'features', type: 'array', items: new OA\Items(ref: '#/components/schemas/Feature')),
         new OA\Property(property: 'main_image', ref: '#/components/schemas/ModelImage', nullable: true),
+        new OA\Property(property: 'image_count', type: 'integer', example: 10),
     ]),
 ])]
 class HouseModelWithPricesSchema
@@ -227,7 +236,7 @@ class ProjectWithDetailsSchema
 
 #[OA\Schema(schema: 'Inquiry', required: ['name', 'email', 'subject', 'message'], properties: [
     new OA\Property(property: 'id', type: 'integer', readOnly: true, example: 3),
-    new OA\Property(property: 'user_id', type: 'integer', nullable: true, description: 'Sender, if logged in (from the JWT in Milestone 4)', example: 3),
+    new OA\Property(property: 'user_id', type: 'integer', nullable: true, readOnly: true, description: 'The sender, if they were logged in (taken from the token, never from the body)', example: 3),
     new OA\Property(property: 'model_id', type: 'integer', nullable: true, description: 'The model the inquiry is about', example: 4),
     new OA\Property(property: 'name', type: 'string', minLength: 2, maxLength: 120, example: 'Emir Hadžić'),
     new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 150, example: 'emir.hadzic@example.com'),
@@ -277,5 +286,51 @@ class UserInputSchema
     new OA\Property(property: 'sort_order', type: 'integer', minimum: 0, example: 3),
 ])]
 class FaqSchema
+{
+}
+
+#[OA\Schema(schema: 'PackageItem', required: ['item'], properties: [
+    new OA\Property(property: 'id', type: 'integer', readOnly: true, example: 4),
+    new OA\Property(property: 'package_id', type: 'integer', readOnly: true, example: 2),
+    new OA\Property(property: 'item', type: 'string', maxLength: 100, example: 'Kitchen'),
+    new OA\Property(property: 'is_included', type: 'boolean', description: 'true = done by us, false = left to the customer', example: true),
+    new OA\Property(property: 'sort_order', type: 'integer', minimum: 0, example: 4),
+])]
+class PackageItemSchema
+{
+}
+
+#[OA\Schema(schema: 'Company', required: ['name', 'email', 'phone', 'city', 'country'], properties: [
+    new OA\Property(property: 'name', type: 'string', maxLength: 100, example: 'A-Frame Living'),
+    new OA\Property(property: 'email', type: 'string', format: 'email', example: 'info@aframe-living.example'),
+    new OA\Property(property: 'phone', type: 'string', maxLength: 30, example: '+387 33 000 000'),
+    new OA\Property(property: 'city', type: 'string', maxLength: 100, example: 'Sarajevo'),
+    new OA\Property(property: 'country', type: 'string', maxLength: 100, example: 'Bosnia and Herzegovina'),
+    new OA\Property(property: 'hours_weekdays', type: 'string', nullable: true, description: 'Opening hours Monday – Friday; null = closed', example: '8:00 – 16:00'),
+    new OA\Property(property: 'hours_saturday', type: 'string', nullable: true, example: '9:00 – 13:00'),
+    new OA\Property(property: 'updated_at', type: 'string', format: 'date-time', readOnly: true),
+])]
+class CompanySchema
+{
+}
+
+// Authentication
+#[OA\Schema(schema: 'RegisterInput', required: ['first_name', 'last_name', 'email', 'password'], description: 'A new account is always a customer.', properties: [
+    new OA\Property(property: 'first_name', type: 'string', maxLength: 60, example: 'Amra'),
+    new OA\Property(property: 'last_name', type: 'string', maxLength: 60, example: 'Begić'),
+    new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 150, example: 'amra.begic@example.com'),
+    new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 8, maxLength: 72, description: 'At least one letter and one digit', example: 'Secret123'),
+    new OA\Property(property: 'phone', type: 'string', nullable: true, maxLength: 20, example: '+387 61 000 003'),
+])]
+class RegisterInputSchema
+{
+}
+
+#[OA\Schema(schema: 'LoginResult', properties: [
+    new OA\Property(property: 'token', type: 'string', description: 'The JWT. Send it as "Authorization: Bearer <token>".', example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjF9.signature'),
+    new OA\Property(property: 'expires_in', type: 'integer', description: 'Seconds until the token expires', example: 3600),
+    new OA\Property(property: 'user', ref: '#/components/schemas/User'),
+])]
+class LoginResultSchema
 {
 }

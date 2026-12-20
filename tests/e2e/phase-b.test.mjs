@@ -116,11 +116,11 @@ check('table: height row', JSON.stringify(table.rows['Height']) === '["5.8 m","5
 
 // ---------- Navigation: card -> detail -> back -> forward ----------
 await ev('window.__spaMarker = 7');
-await ev(`document.querySelector('[data-house-grid] .house-card:nth-child(2) .btn').click()`); await b.wait(500);
+await ev(`document.querySelector('[data-house-grid] .house-card:nth-child(2) .btn').click()`); await b.wait(500); await b.waitForView();
 check('card button opens Norway detail', (await ev('location.hash')) === '#/houses/norway' && (await text('#app h1')) === 'Norway');
-await ev('history.back()'); await b.wait(500);
+await ev('history.back()'); await b.wait(500); await b.waitForView();
 check('Back returns to catalogue', (await ev('location.hash')) === '#/houses' && (await text('#app h1')) === 'Our A-frame models');
-await ev('history.forward()'); await b.wait(500);
+await ev('history.forward()'); await b.wait(500); await b.waitForView();
 check('Forward returns to Norway', (await text('#app h1')) === 'Norway');
 check('no full reload during card/back/forward', (await ev('window.__spaMarker')) === 7);
 
@@ -154,7 +154,7 @@ check('locations: Norway lists its 11 locations', norwayLocs.length === 11 && no
 check('locations: Norway count line', (await text('[data-locations] p')) === '11 completed projects in Bosnia and Herzegovina:');
 check('detail: no TODO left on Norway page', (await ev(`document.querySelectorAll('#app .todo').length`)) === 0);
 
-await ev(`document.querySelector('[data-inquire-link]').click()`); await b.wait(500);
+await ev(`document.querySelector('[data-inquire-link]').click()`); await b.wait(500); await b.waitForView();
 check('inquiry link navigates to contact route', (await ev('location.hash')) === '#/contact?model=norway');
 
 await b.goto(BASE + '#/houses/not-a-model');
@@ -162,7 +162,7 @@ check('unknown model slug -> not-found', (await text('#app h1')) === 'Page not f
 
 // ---------- Compare link scrolls to table ----------
 await b.goto(BASE + '#/houses/continental');
-await ev(`document.querySelector('a[href="#/houses?section=compare"]').click()`); await b.wait(600);
+await ev(`document.querySelector('a[href="#/houses?section=compare"]').click()`); await b.wait(600); await b.waitForView();
 const cmp = await ev(`(() => { const r = document.getElementById('compare').getBoundingClientRect(); return { top: Math.round(r.top), scrollY: Math.round(scrollY) }; })()`);
 check('"Compare models" scrolls to the table', cmp.scrollY > 300 && cmp.top >= 0 && cmp.top < 120, JSON.stringify(cmp));
 
@@ -186,7 +186,7 @@ await clickLabel('bedrooms', '3'); await b.wait(150);
 check('mobile: filter works', JSON.stringify(await cardNames()) === '["Scandinavia","Continental"]');
 await ev(`document.querySelector('form [data-clear-filters]').click()`); await b.wait(150);
 await ev(`document.querySelector('[data-nav-toggle]').click()`); await b.wait(150);
-await ev(`document.querySelector('.site-nav [data-nav="home"]').click()`); await b.wait(500);
+await ev(`document.querySelector('.site-nav [data-nav="home"]').click()`); await b.wait(500); await b.waitForView();
 check('mobile: menu navigation works', (await ev('location.hash')) === '#/' && (await ev(`getComputedStyle(document.getElementById('site-nav')).display`)) === 'none');
 await b.goto(BASE + '#/');
 await loadAllImages();

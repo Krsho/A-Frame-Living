@@ -8,7 +8,7 @@
  * Example line:
  *   [2026-11-20 14:05:12] ERROR Nominatim request failed: timeout after 5 s (city="Kupres")
  *
- * Milestone 4 adds request logging (every request with user and role) on top of this.
+ * Every request (with user and role) is logged by RequestLoggerMiddleware, which uses this class.
  * The logs folder is git-ignored.
  */
 

@@ -15,20 +15,21 @@ class HouseModelRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /houses', [self::class, 'getAll']);
-        Flight::route('GET /houses/@key', [self::class, 'getOne']);
-        Flight::route('POST /houses', [self::class, 'create']);
-        Flight::route('PUT /houses/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /houses/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /houses/@id:[0-9]+', [self::class, 'delete']);
+        // OPTIONAL: everyone may read, but an admin (with token) may also see hidden models.
+        self::route('GET /houses', [self::class, 'getAll'], self::OPTIONAL);
+        self::route('GET /houses/@idOrSlug', [self::class, 'getOne'], self::OPTIONAL);
+        self::route('POST /houses', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /houses/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /houses/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /houses/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
 
-        Flight::route('GET /houses/@id:[0-9]+/prices', [self::class, 'getPrices']);
-        Flight::route('PUT /houses/@id:[0-9]+/prices/@packageId:[0-9]+', [self::class, 'setPrice']);
-        Flight::route('DELETE /houses/@id:[0-9]+/prices/@packageId:[0-9]+', [self::class, 'deletePrice']);
+        self::route('GET /houses/@id:[0-9]+/prices', [self::class, 'getPrices']);
+        self::route('PUT /houses/@id:[0-9]+/prices/@packageId:[0-9]+', [self::class, 'setPrice'], self::ADMIN);
+        self::route('DELETE /houses/@id:[0-9]+/prices/@packageId:[0-9]+', [self::class, 'deletePrice'], self::ADMIN);
 
-        Flight::route('GET /houses/@id:[0-9]+/features', [self::class, 'getFeatures']);
-        Flight::route('POST /houses/@id:[0-9]+/features', [self::class, 'addFeature']);
-        Flight::route('DELETE /houses/@id:[0-9]+/features/@featureId:[0-9]+', [self::class, 'removeFeature']);
+        self::route('GET /houses/@id:[0-9]+/features', [self::class, 'getFeatures']);
+        self::route('POST /houses/@id:[0-9]+/features', [self::class, 'addFeature'], self::ADMIN);
+        self::route('DELETE /houses/@id:[0-9]+/features/@featureId:[0-9]+', [self::class, 'removeFeature'], self::ADMIN);
     }
 
     private static function service(): HouseModelService
@@ -40,26 +41,30 @@ class HouseModelRoutes extends BaseRoutes
     // Models
     // ---------------------------------------------------------------
 
-    #[OA\Get(path: '/houses', tags: ['House models'], summary: 'List the models (smallest first) with their prices and main photo',
-        parameters: [new OA\Parameter(name: 'include_inactive', in: 'query', required: false, description: 'Also list hidden models (for the admin)', schema: new OA\Schema(type: 'boolean', default: false))],
+    #[OA\Get(path: '/houses', tags: ['House models'], summary: 'List the models (smallest first) with their prices, features and main photo',
+        parameters: [new OA\Parameter(name: 'include_inactive', in: 'query', required: false, description: 'Also list hidden models (admin only, needs a token)', schema: new OA\Schema(type: 'boolean', default: false))],
         responses: [
             new OA\Response(response: 200, description: 'The models', content: new OA\JsonContent(type: 'array', items: new OA\Items(ref: '#/components/schemas/HouseModelWithPrices'))),
+            new OA\Response(response: 403, ref: '#/components/responses/Forbidden'),
         ])]
     public static function getAll(): void
     {
         $includeInactive = filter_var(self::query('include_inactive'), FILTER_VALIDATE_BOOLEAN);
+        if ($includeInactive && !self::isAdmin()) {
+            throw new ForbiddenException('Only an administrator can see hidden models.');
+        }
         self::send(self::service()->getCatalogue($includeInactive));
     }
 
-    #[OA\Get(path: '/houses/{idOrSlug}', tags: ['House models'], summary: 'Get one model with prices, features, photos and projects',
+    #[OA\Get(path: '/houses/{idOrSlug}', tags: ['House models'], summary: 'Get one model with prices, features, photos and projects (hidden models: admin only)',
         parameters: [new OA\Parameter(name: 'idOrSlug', in: 'path', required: true, description: 'Id (e.g. 2) or slug (e.g. norway)', schema: new OA\Schema(type: 'string'), example: 'norway')],
         responses: [
             new OA\Response(response: 200, description: 'The model', content: new OA\JsonContent(ref: '#/components/schemas/HouseModelDetails')),
             new OA\Response(response: 404, ref: '#/components/responses/NotFound'),
         ])]
-    public static function getOne(string $key): void
+    public static function getOne(string $idOrSlug): void
     {
-        self::send(self::service()->getDetails($key));
+        self::send(self::service()->getDetails($idOrSlug, self::isAdmin()));
     }
 
     #[OA\Post(path: '/houses', tags: ['House models'], summary: 'Add a model',

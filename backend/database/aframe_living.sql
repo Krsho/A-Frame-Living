@@ -1,6 +1,7 @@
 -- =====================================================================
 -- A-Frame Living – MySQL database with sample data
--- (Milestone 2; the `faqs` table was added in Milestone 3)
+-- (Milestone 2; `faqs` added in Milestone 3; `package_items` and
+--  `company_info` added in Milestone 4, so the frontend has no hard-coded data)
 --
 -- Import (creates the database `aframe_living` and all tables):
 --   phpMyAdmin: Import -> choose this file -> Go
@@ -16,6 +17,8 @@ USE aframe_living;
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS company_info;
+DROP TABLE IF EXISTS package_items;
 DROP TABLE IF EXISTS faqs;
 DROP TABLE IF EXISTS inquiries;
 DROP TABLE IF EXISTS projects;
@@ -177,6 +180,35 @@ CREATE TABLE faqs (
   sort_order INT UNSIGNED NOT NULL DEFAULT 0,        -- order inside the category
   PRIMARY KEY (id),
   KEY idx_faqs_category (category, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- What a package does or does not include, e.g. "Kitchen" (added in Milestone 4).
+-- The "who does what" table on the How to buy page is built from these rows.
+CREATE TABLE package_items (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  package_id  INT UNSIGNED NOT NULL,
+  item        VARCHAR(100) NOT NULL,
+  is_included TINYINT(1)   NOT NULL DEFAULT 1,       -- 1 = done by us, 0 = left to the customer
+  sort_order  INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_package_items_package_item (package_id, item),
+  CONSTRAINT fk_package_items_package FOREIGN KEY (package_id) REFERENCES packages (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The company's contact details shown on the Contact page (added in Milestone 4).
+-- There is always exactly one row (id = 1); it can be changed, not added or deleted.
+CREATE TABLE company_info (
+  id              INT UNSIGNED NOT NULL,
+  name            VARCHAR(100) NOT NULL,
+  email           VARCHAR(150) NOT NULL,
+  phone           VARCHAR(30)  NOT NULL,
+  city            VARCHAR(100) NOT NULL,
+  country         VARCHAR(100) NOT NULL,
+  hours_weekdays  VARCHAR(60)  NULL,                 -- e.g. "8:00 – 16:00"; NULL = closed
+  hours_saturday  VARCHAR(60)  NULL,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT chk_company_info_single_row CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
@@ -349,3 +381,24 @@ INSERT INTO faqs (id, category, question, answer, link_label, link_url, sort_ord
   (14, 'process', 'Do I need a building permit?', 'In most cases, yes. The requirements depend on your municipality. We prepare the drawings and help you put together the documentation for the application.', NULL, NULL, 2),
   (15, 'process', 'How long does it take to build?', 'It depends on the model, the package, the permit and the season. You receive a schedule together with your offer, and we keep you updated during construction.', NULL, NULL, 3),
   (16, 'process', 'How does payment work?', 'Payment terms are agreed in the contract and are usually split into stages that follow the progress of construction.', NULL, NULL, 4);
+
+-- What each package includes (from the Milestone 1 "who does what" table, derived from the
+-- owner's package descriptions: ROH BAU = finished outside; Turnkey = everything except furniture)
+INSERT INTO package_items (package_id, item, is_included, sort_order) VALUES
+  (1, 'Structure, roof, windows and outside doors', 1, 1),
+  (1, 'Exterior finish (cladding and roofing)', 1, 2),
+  (1, 'Interior walls, floors and installations', 0, 3),
+  (1, 'Kitchen', 0, 4),
+  (1, 'Bathroom', 0, 5),
+  (1, 'Furniture', 0, 6),
+  (2, 'Structure, roof, windows and outside doors', 1, 1),
+  (2, 'Exterior finish (cladding and roofing)', 1, 2),
+  (2, 'Interior walls, floors and installations', 1, 3),
+  (2, 'Kitchen', 1, 4),
+  (2, 'Bathroom', 1, 5),
+  (2, 'Furniture', 0, 6);
+
+-- Company contact details (written for the university assignment, fictional:
+-- the e-mail uses the reserved ".example" domain and the phone number is a placeholder)
+INSERT INTO company_info (id, name, email, phone, city, country, hours_weekdays, hours_saturday) VALUES
+  (1, 'A-Frame Living', 'info@aframe-living.example', '+387 33 000 000', 'Sarajevo', 'Bosnia and Herzegovina', '8:00 – 16:00', '9:00 – 13:00');

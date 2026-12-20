@@ -9,12 +9,12 @@ class ProjectRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /projects', [self::class, 'getAll']);
-        Flight::route('GET /projects/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('POST /projects', [self::class, 'create']);
-        Flight::route('PUT /projects/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /projects/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /projects/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /projects', [self::class, 'getAll']);
+        self::route('GET /projects/@id:[0-9]+', [self::class, 'getOne']);
+        self::route('POST /projects', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /projects/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /projects/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /projects/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): ProjectService

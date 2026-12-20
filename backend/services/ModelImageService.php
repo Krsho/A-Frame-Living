@@ -2,8 +2,8 @@
 /*
  * ModelImageService – photos of a house model.
  *
- * In Milestone 3 a photo is a path to a file in frontend/assets/images/
- * (e.g. "assets/images/norway/norway1.JPG"); uploading files is not part of this milestone.
+ * A photo is a path to a file in frontend/assets/images/
+ * (e.g. "assets/images/norway/norway1.JPG"); the file itself is copied there by hand, there is no upload.
  * sort_order 0 is the main photo.
  */
 
@@ -43,7 +43,7 @@ class ModelImageService extends BaseService
                 pattern: '~^assets/images/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.(jpe?g|png|webp)$~i',
                 patternMessage: 'Must be an image path such as assets/images/norway/norway1.JPG.')
             ->string('alt_text', required: true, max: 255)
-            ->integer('sort_order', min: 0, max: 1000)
+            ->integer('sort_order', min: 0, max: 1000, nullable: false)
             ->validate();
     }
 

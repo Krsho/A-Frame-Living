@@ -1,17 +1,13 @@
-<!-- Admin dashboard (static preview, Milestone 1). One section per database entity (see docs/database-plan.md).
-     Models, packages and locations come from js/data/; inquiries and users are example data from js/data/demo.js. -->
+<!-- Admin dashboard (admins only – the router and the API both check the role).
+     One section per entity; every table is loaded from the REST API, and every
+     add / edit / delete is a request to the API. Filled in by js/views/admin.js -->
 
 <section class="section section--tight-bottom">
   <div class="container">
-    <div class="notice notice--info preview-banner">
-      <p class="notice__title">Preview – not functional yet</p>
-      <p id="admin-note">This is how administrators will manage the website. Adding, editing and deleting
-        will work once the backend is connected. Inquiries and users below are example data.</p>
-    </div>
-
     <div class="section__header">
       <p class="eyebrow">Admin</p>
       <h1>Dashboard</h1>
+      <p class="lead">Manage the models, prices, photos, locations, projects, inquiries, users and site content.</p>
     </div>
 
     <ul class="stats stats--flush stats--four">
@@ -24,13 +20,39 @@
     <ul class="jump-links admin-jump" aria-label="Dashboard sections">
       <li><a href="#/admin?section=admin-models">House models</a></li>
       <li><a href="#/admin?section=admin-packages">Packages</a></li>
-      <li><a href="#/admin?section=admin-locations">Locations &amp; projects</a></li>
+      <li><a href="#/admin?section=admin-features">Features</a></li>
+      <li><a href="#/admin?section=admin-locations">Locations</a></li>
+      <li><a href="#/admin?section=admin-projects">Projects</a></li>
       <li><a href="#/admin?section=admin-inquiries">Inquiries</a></li>
       <li><a href="#/admin?section=admin-users">Users</a></li>
+      <li><a href="#/admin?section=admin-faqs">FAQ</a></li>
+      <li><a href="#/admin?section=admin-company">Company</a></li>
     </ul>
+
+    <!-- Short confirmations such as "Model saved." (read out by screen readers) -->
+    <p class="admin-status" data-admin-status role="status" aria-live="polite" hidden></p>
   </div>
 </section>
 
 <section class="section section--tight-top">
-  <div class="container admin-sections" data-admin-sections></div>
+  <div class="container admin-sections">
+    <div data-section="models"></div>
+    <div data-section="packages"></div>
+    <div data-section="features"></div>
+    <div data-section="locations"></div>
+    <div data-section="projects"></div>
+    <div data-section="inquiries"></div>
+    <div data-section="users"></div>
+    <div data-section="faqs"></div>
+    <div data-section="company"></div>
+  </div>
 </section>
+
+<!-- One dialog for all forms (add / edit). js/views/admin.js fills it in. -->
+<dialog class="admin-dialog" data-admin-dialog aria-labelledby="admin-dialog-title">
+  <div class="admin-dialog__header">
+    <h2 class="admin-dialog__title" id="admin-dialog-title" data-dialog-title></h2>
+    <button class="admin-dialog__close" type="button" data-dialog-close aria-label="Close">&times;</button>
+  </div>
+  <div class="admin-dialog__body" data-dialog-body></div>
+</dialog>

@@ -1,5 +1,5 @@
-// Phase C: Locations, How to buy, FAQ and Contact pages.
-import { connect, makeChecker, BASE, SHOTS } from './cdp.mjs';
+// Phase C: Locations, How to buy, FAQ and Contact pages (data from the test backend).
+import { connect, makeChecker, BASE, API, SHOTS } from './cdp.mjs';
 
 const b = await connect();
 const { check, summary } = makeChecker();
@@ -41,7 +41,8 @@ const card = await ev(`(() => {
 })()`);
 check('locations: card links to its model', card.badge === '#/houses/scandinavia');
 check('locations: card shows region and country', card.region.includes('Central Bosnia') && card.region.includes('Bosnia and Herzegovina'));
-check('locations: map link is OpenStreetMap, new tab, noopener', card.map.startsWith('https://www.openstreetmap.org/search?query=Rostovo') && card.rel === 'noopener', card.map);
+// Rostovo has (test) coordinates, so the link opens the map at that point.
+check('locations: map link is OpenStreetMap at the coordinates, new tab, noopener', /^https:\/\/www\.openstreetmap\.org\/\?mlat=[\d.]+&mlon=[\d.]+/.test(card.map) && card.rel === 'noopener', card.map);
 
 await ev('window.__spaMarker = 1');
 await click('.location-card .badge'); await b.wait(500);
@@ -73,9 +74,10 @@ const scope = await ev(`(() => {
     rows: [...t.querySelectorAll('tbody tr')].map(tr => [tr.querySelector('th').textContent.trim(), ...[...tr.querySelectorAll('td')].map(td => td.textContent.trim())]),
   };
 })()`);
-const { packageScope } = await import('../../frontend/js/data/packages.js');
-const expectedRows = packageScope.map((r) => [r.item, r.rohBau ? '✓' : '—', r.turnkey ? '✓' : '—']);
-check('how-to-buy: "who does what" table matches packages.js', JSON.stringify(scope.head) === '["ROH BAU","Turnkey"]' && JSON.stringify(scope.rows) === JSON.stringify(expectedRows), JSON.stringify(scope.rows));
+// Expected rows straight from the API (GET /packages -> items of each package).
+const apiPackages = await (await fetch(`${API}/packages`)).json();
+const expectedRows = apiPackages[0].items.map((item) => [item.item, ...apiPackages.map((p) => (p.items.find((i) => i.item === item.item)?.is_included ? '✓' : '—'))]);
+check('how-to-buy: "who does what" table matches GET /packages', JSON.stringify(scope.head) === '["ROH BAU","Turnkey"]' && JSON.stringify(scope.rows) === JSON.stringify(expectedRows), JSON.stringify(scope.rows));
 check('how-to-buy: kitchen only in Turnkey, furniture in neither', JSON.stringify(scope.rows.find((r) => r[0] === 'Kitchen')) === '["Kitchen","—","✓"]' && JSON.stringify(scope.rows.find((r) => r[0] === 'Furniture')) === '["Furniture","—","—"]');
 
 await click('.jump-links a[href$="section=packages"]'); await b.wait(500);
@@ -125,11 +127,12 @@ check('faq: Expand all opens every item', (await openStates()).every((o) => o));
 await click('[data-faq-collapse]'); await b.wait(100);
 check('faq: Collapse all closes every item', (await openStates()).every((o) => !o));
 
-const { houses } = await import('../../frontend/js/data/houses.js');
-const priceAnswer = await ev(`(() => { const d = [...document.querySelectorAll('.faq-item')].find(d => d.querySelector('summary').textContent.includes('How much')); return d.querySelector('.faq-item__answer').textContent; })()`);
-check('faq: price answer lists every model price from houses.js', houses.every((h) => priceAnswer.includes(h.name) && priceAnswer.includes(`€${h.prices.rohBau.toLocaleString('en-IE')}`) && priceAnswer.includes(`€${h.prices.turnkey.toLocaleString('en-IE')}`)));
-const locAnswer = await ev(`(() => { const d = [...document.querySelectorAll('.faq-item')].find(d => d.querySelector('summary').textContent.includes('Where have you built')); return d.querySelector('.faq-item__answer').textContent; })()`);
-check('faq: locations answer uses location data (14 projects, 11 Norway)', locAnswer.includes('14 projects') && locAnswer.includes('11 of them are Norway'));
+// The questions come from the API (GET /faqs); prices are not repeated in the answer, it links to the Models page.
+const apiFaqs = await (await fetch(`${API}/faqs`)).json();
+check('faq: every question from GET /faqs is shown', (await count('.faq-item')) === apiFaqs.length && apiFaqs.length === 16);
+const priceItem = await ev(`(() => { const d = [...document.querySelectorAll('.faq-item')].find(d => d.querySelector('summary').textContent.includes('How much')); return { text: d.querySelector('.faq-item__answer').textContent, link: d.querySelector('.faq-item__answer a')?.getAttribute('href') }; })()`);
+check('faq: the price answer links to the Models page', priceItem.link === '#/houses' && priceItem.text.includes('ROH BAU'));
+check('faq: answers without a link have no link', (await ev(`(() => { const d = [...document.querySelectorAll('.faq-item')].find(d => d.querySelector('summary').textContent.includes('land included')); return d.querySelectorAll('a').length; })()`)) === 0);
 
 await click('[data-faq-categories] a[href$="faq-process"]'); await b.wait(500);
 const procTop = await ev(`Math.round(document.getElementById('faq-process').getBoundingClientRect().top)`);
@@ -196,16 +199,22 @@ await ev(`document.getElementById('contact-subject').focus()`); await b.wait(100
 check('contact: leaving a wrongly filled field shows its error', (await errorsShown()).email.includes('valid email'));
 check('contact: untouched empty fields are not flagged before submit', (await errorsShown()).name === '' && (await errorsShown()).subject === '');
 
-// Valid submit -> sending state -> demo confirmation
+// Valid submit -> sending state -> confirmation. The test slows fetch() down a little,
+// so the "Sending…" state can be seen (the local API answers very fast).
 await b.goto(BASE + '#/contact');
 await fillValid();
+await ev(`(() => { const original = window.fetch; window.fetch = (...args) => new Promise((resolve) => setTimeout(() => resolve(original(...args)), 600)); })()`);
 await click('[data-submit]'); await b.wait(100);
 check('contact: button shows "Sending…" and is disabled while sending', (await text('[data-submit]')) === 'Sending…' && (await ev(`document.querySelector('[data-submit]').disabled`)));
 await b.wait(1200);
 check('contact: form is hidden after sending', !(await visible('[data-contact-form]')));
 check('contact: confirmation is visible', await visible('[data-contact-success]'));
 const successText = await text('[data-contact-success]');
-check('contact: confirmation says it is a demo and nothing was sent', successText.includes('Demo only – your message was not sent') && !/has been sent|was sent successfully/i.test(successText.replace('was not sent', '')), successText.slice(0, 120));
+check('contact: confirmation says the message was sent', successText.includes('Your message has been sent'), successText.slice(0, 120));
+const stored = await ev(`fetch(window.APP_CONFIG.apiBaseUrl + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@aframe-living.example', password: 'Admin123!' }) })
+  .then(r => r.json()).then(s => fetch(window.APP_CONFIG.apiBaseUrl + '/inquiries', { headers: { Authorization: 'Bearer ' + s.token } })).then(r => r.json())
+  .then(list => list.filter(i => i.subject === 'Norway on Kupres' && i.email === 'ana@example.com').map(i => i.user_id))`);
+check('contact: the inquiry is saved in the database (as a guest: no user)', stored.length === 1 && stored[0] === null, JSON.stringify(stored));
 check('contact: confirmation greets by name and repeats the message', successText.includes('Thank you, Ana Kovač!') && successText.includes('ana@example.com') && successText.includes('Norway on Kupres'));
 check('contact: focus moves to the confirmation heading', (await ev(`document.activeElement.classList.contains('contact-success__title')`)));
 
@@ -213,13 +222,14 @@ await click('[data-send-another]'); await b.wait(150);
 check('contact: "Send another message" shows an empty form again', (await visible('[data-contact-form]')) && !(await visible('[data-contact-success]')) && (await ev(`[...document.forms[0].elements].filter(e => e.name).every(e => e.value === '')`)));
 check('contact: reset clears errors and focuses the name field', Object.values(await errorsShown()).every((e) => e === '') && (await ev('document.activeElement.id')) === 'contact-name');
 
-// Simulated failure keeps the text and shows an error
-await ev(`import('/js/services/inquiries.js').then(m => { m.demoSettings.fail = true; })`);
+// The server cannot be reached: the text is kept and an error is shown.
+// (The test makes fetch() fail the way it does when the network is down.)
+await ev(`(() => { window.__realFetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('Failed to fetch')); })()`);
 await fillValid();
-await click('[data-submit]'); await b.wait(1300);
-check('contact: failed send shows an error message', (await visible('[data-form-status]')) && (await text('[data-form-status]')).includes('could not be sent'));
+await click('[data-submit]'); await b.wait(400);
+check('contact: failed send shows an error message', (await visible('[data-form-status]')) && (await text('[data-form-status]')).includes('could not be sent') && (await text('[data-form-status]')).includes('cannot be reached'));
 check('contact: failed send keeps the typed text and re-enables the button', (await ev(`document.getElementById('contact-subject').value`)) === 'Norway on Kupres' && !(await ev(`document.querySelector('[data-submit]').disabled`)) && (await visible('[data-contact-form]')));
-await ev(`import('/js/services/inquiries.js').then(m => { m.demoSettings.fail = false; })`);
+await ev(`window.fetch = window.__realFetch`);
 
 // User input is shown as text, never as HTML
 await b.goto(BASE + '#/contact');

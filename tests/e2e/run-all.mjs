@@ -4,8 +4,10 @@
  *   node tests/e2e/run-all.mjs              run all suites
  *   node tests/e2e/run-all.mjs phase-c      run only suites whose name contains "phase-c"
  *
- * It starts a local web server for frontend/ and a headless Edge or Chrome,
- * runs the suites one after another, prints a summary and stops both again.
+ * It prepares the test database (reset-test-db.php), starts the backend (PHP, using
+ * the test database), a local web server for frontend/ and a headless Edge or Chrome,
+ * runs the suites one after another, prints a summary and stops everything again.
+ * The real database is never used.
  * Optional environment variables:
  *   BROWSER_PATH  full path to Edge/Chrome if it is not found automatically
  *   SCREENSHOTS   folder to save screenshots into (skipped when not set)
@@ -20,9 +22,15 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const frontendDir = resolve(here, '../../frontend');
 // Uncommon ports, so a server you already have running on 8000 does not interfere.
-const SERVER_PORT = 8123;
-const DEBUG_PORT = 9333;
+// PORT_SHIFT (e.g. 10) moves all ports, so two runs can work at the same time.
+const PORT_SHIFT = Number(process.env.PORT_SHIFT ?? 0);
+const SERVER_PORT = 8123 + PORT_SHIFT;
+const DEBUG_PORT = 9333 + PORT_SHIFT;
 const BASE_URL = `http://127.0.0.1:${SERVER_PORT}/`;
+const API_PORT = 8124 + PORT_SHIFT;
+const NOMINATIM_PORT = 8125 + PORT_SHIFT;
+const API_URL = `http://127.0.0.1:${API_PORT}`;
+const projectRoot = resolve(here, '../..');
 
 const filter = process.argv[2] ?? '';
 const suites = readdirSync(here)
@@ -58,13 +66,6 @@ function findBrowser() {
     ?? findOnPath(['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge']);
 }
 
-function findPython() {
-  for (const name of ['python', 'python3', 'py']) {
-    if (spawnSync(name, ['--version']).status === 0) return name;
-  }
-  return null;
-}
-
 async function waitFor(url, label, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -91,7 +92,7 @@ function stop(child) {
 function runSuite(file) {
   return new Promise((resolveSuite) => {
     const child = spawn(process.execPath, [join(here, file)], {
-      env: { ...process.env, BASE_URL, DEBUG_PORT: String(DEBUG_PORT) },
+      env: { ...process.env, BASE_URL, API_URL, DEBUG_PORT: String(DEBUG_PORT) },
     });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; process.stdout.write(chunk); });
@@ -104,18 +105,37 @@ function runSuite(file) {
 }
 
 const browserPath = findBrowser();
-const python = findPython();
 if (!browserPath) throw new Error('No Edge or Chrome found. Set BROWSER_PATH to its full path.');
-if (!python) throw new Error('Python was not found (needed for the local web server).');
 if (suites.length === 0) throw new Error(`No test suites match "${filter}".`);
 
 const profileDir = mkdtempSync(join(tmpdir(), 'aframe-e2e-'));
 let server;
+let api;
+let fakeNominatim;
 let browser;
 const results = [];
 
 try {
-  server = spawn(python, ['-m', 'http.server', String(SERVER_PORT), '--bind', '127.0.0.1', '--directory', frontendDir], { stdio: 'ignore' });
+  // Fresh test database, then the backend on it (settings from tests/api/test-bootstrap.php).
+  const reset = spawnSync('php', [join(here, 'reset-test-db.php')], { encoding: 'utf8' });
+  if (reset.status !== 0) throw new Error(`Could not prepare the test database:\n${reset.stdout}${reset.stderr}`);
+  // A fake OpenStreetMap Nominatim (tests never call the real one).
+  fakeNominatim = spawn('php', ['-S', `127.0.0.1:${NOMINATIM_PORT}`, '-t', join(projectRoot, 'tests/api'), join(projectRoot, 'tests/api/fake-nominatim.php')], { stdio: 'ignore' });
+  api = spawn('php', [
+    '-d', `auto_prepend_file=${join(projectRoot, 'tests/api/test-bootstrap.php')}`,
+    '-S', `127.0.0.1:${API_PORT}`, '-t', join(projectRoot, 'backend'), join(projectRoot, 'backend/index.php'),
+  ], {
+    stdio: 'ignore',
+    env: {
+      ...process.env,
+      TEST_CORS_ORIGIN: `http://127.0.0.1:${SERVER_PORT}`,
+      TEST_NOMINATIM_URL: `http://127.0.0.1:${NOMINATIM_PORT}`,
+      TEST_LOG_DIR: join(here, 'logs'),
+    },
+  });
+  await waitFor(`${API_URL}/houses`, 'Backend (php -S)');
+
+  server = spawn('php', ['-S', `127.0.0.1:${SERVER_PORT}`, '-t', frontendDir], { stdio: 'ignore' });
   await waitFor(BASE_URL, 'Web server');
 
   browser = spawn(browserPath, [
@@ -131,6 +151,8 @@ try {
 } finally {
   stop(browser);
   stop(server);
+  stop(api);
+  stop(fakeNominatim);
   await wait(500);
   try { rmSync(profileDir, { recursive: true, force: true }); } catch { /* browser may still hold files */ }
 }

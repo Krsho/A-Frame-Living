@@ -831,10 +831,9 @@
   overflow-wrap: anywhere;
 }
 
-/* ---------- Locations: map placeholder (planned external API feature) ---------- */
+/* ---------- Locations: map of the completed projects (external API feature, js/map.js) ---------- */
 
-.map-placeholder {
-  display: grid;
+.map-panel {
   overflow: hidden;
   margin-bottom: var(--space-6);
   background: var(--color-surface);
@@ -842,50 +841,39 @@
   border-radius: var(--radius-lg);
 }
 
-@media (min-width: 960px) {
-  .map-placeholder { grid-template-columns: 1.2fr 1fr; }
+.map-panel__header {
+  padding: var(--space-5) var(--space-5) var(--space-4);
 }
 
-/* A simple "map" drawn with CSS: grid lines and a few pins */
-.map-placeholder__art {
-  position: relative;
-  min-height: 200px;
-  background-color: var(--color-green-tint);
-  background-image:
-    linear-gradient(rgba(47, 74, 58, 0.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(47, 74, 58, 0.08) 1px, transparent 1px);
-  background-size: 32px 32px;
+.map-panel__title {
+  margin-bottom: var(--space-2);
+  font-size: 1.8rem;
 }
 
-.map-placeholder__pin {
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  border: 3px solid #fff;
-  border-radius: 50% 50% 50% 0;
-  background: var(--color-green);
-  transform: rotate(-45deg);
-  box-shadow: 0 2px 6px rgba(30, 34, 31, 0.25);
-}
-
-.map-placeholder__pin:nth-child(1) { left: 22%; top: 30%; }
-.map-placeholder__pin:nth-child(2) { left: 38%; top: 55%; }
-.map-placeholder__pin:nth-child(3) { left: 55%; top: 42%; }
-.map-placeholder__pin:nth-child(4) { left: 64%; top: 68%; }
-.map-placeholder__pin:nth-child(5) { left: 78%; top: 35%; }
-
-.map-placeholder__text {
-  padding: var(--space-6) var(--space-5);
-}
-
-.map-placeholder__text p:last-child {
-  margin-bottom: 0;
+.map-panel__text {
+  margin: 0;
   color: var(--color-muted);
 }
 
-.map-placeholder__title {
-  margin-bottom: var(--space-3);
-  font-size: 1.8rem;
+/* The map itself (drawn by Leaflet, js/map.js). It needs a fixed height. */
+.map-panel__map {
+  height: 340px;
+  background-color: var(--color-green-tint);
+  border-top: 1px solid var(--color-line);
+}
+
+@media (min-width: 960px) {
+  .map-panel__map { height: 440px; }
+}
+
+/* Leaflet sets its own z-index values; keep the map below the sticky header. */
+.map-panel__map.leaflet-container { z-index: 0; font-family: var(--font-sans); }
+
+.map-panel__note {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  color: var(--color-muted);
+  border-top: 1px solid var(--color-line);
 }
 
 /* ---------- Log in / Register ---------- */
@@ -992,6 +980,17 @@
   .profile-layout { grid-template-columns: minmax(300px, 1fr) 1.6fr; }
 }
 
+/* The optional "new password" fields on My account */
+.profile-card__password {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.profile-inquiries__empty {
+  margin-top: 0;
+}
+
 .profile-card,
 .profile-inquiries {
   padding: var(--space-6) var(--space-5);
@@ -1042,8 +1041,13 @@
   margin-top: var(--space-6);
 }
 
-.admin-section + .admin-section {
-  margin-top: var(--space-7);
+/* Each section sits in its own <div data-section>, so space them with a grid gap. */
+.admin-sections {
+  display: grid;
+  /* minmax(0, 1fr): the column may be narrower than a wide table, so on a phone
+     the table scrolls inside its .table-scroll box instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7);
 }
 
 .admin-section__header {
@@ -1077,6 +1081,166 @@
   margin-top: calc(-1 * var(--space-2));
   color: var(--color-muted);
   font-size: 0.92rem;
+}
+
+.admin-section__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* "Model saved." or an error, shown under the dashboard heading */
+.admin-status {
+  margin: var(--space-5) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--color-green-tint);
+  color: var(--color-green-dark);
+  font-weight: 500;
+}
+
+.admin-status--error {
+  background: #f8e5e1;
+  color: var(--color-error);
+}
+
+/* The dialog with the add/edit forms (a native <dialog>) */
+.admin-dialog {
+  width: min(640px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-md);
+}
+
+.admin-dialog::backdrop {
+  background: rgba(30, 34, 31, 0.55);
+}
+
+.admin-dialog__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+
+.admin-dialog__title {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.admin-dialog__close {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.admin-dialog__close:hover,
+.admin-dialog__close:focus-visible {
+  background: var(--color-sand);
+}
+
+.admin-dialog__body {
+  padding: var(--space-5);
+}
+
+.admin-form__subtitle {
+  margin: var(--space-5) 0 var(--space-3);
+  font-size: 1.3rem;
+}
+
+.admin-form__checkboxes {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Lists inside the dialog: photos of a model, items of a package */
+.admin-photo-list,
+.admin-item-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-photo-list__item {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: var(--space-3);
+  align-items: center;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.admin-photo-list__item img,
+.admin-photo-list__item .img-placeholder {
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+
+.admin-photo-list__item .img-placeholder__path { display: none; }
+
+.admin-photo-list__text {
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.admin-photo-list__actions {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.admin-item-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* The full inquiry in the dialog */
+.admin-inquiry {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.admin-inquiry dt {
+  font-weight: 600;
+}
+
+.admin-inquiry dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-inquiry__message {
+  white-space: pre-line;
 }
 
 /* ---------- Not found / simple message pages ---------- */

@@ -1,7 +1,9 @@
 <?php
 /*
  * User endpoints: /users
- * (POST /auth/register and POST /auth/login with JWT come in Milestone 4)
+ *   /users/me      the logged-in user's own profile (any role)
+ *   everything else  admins only
+ * Registration and login are in AuthRoutes (/auth/register, /auth/login).
  */
 
 require_once __DIR__ . '/BaseRoutes.php';
@@ -12,19 +14,64 @@ class UserRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /users', [self::class, 'getAll']);
-        Flight::route('GET /users/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('GET /users/@id:[0-9]+/inquiries', [self::class, 'getInquiries']);
-        Flight::route('POST /users', [self::class, 'create']);
-        Flight::route('PUT /users/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /users/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /users/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /users/me', [self::class, 'getMe'], self::USER);
+        self::route('PUT /users/me', [self::class, 'replaceMe'], self::USER);
+        self::route('PATCH /users/me', [self::class, 'patchMe'], self::USER);
+
+        self::route('GET /users', [self::class, 'getAll'], self::ADMIN);
+        self::route('GET /users/@id:[0-9]+', [self::class, 'getOne'], self::ADMIN);
+        self::route('GET /users/@id:[0-9]+/inquiries', [self::class, 'getInquiries'], self::ADMIN);
+        self::route('POST /users', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /users/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /users/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /users/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): UserService
     {
         return Flight::userService();
     }
+
+    // ---------------------------------------------------------------
+    // Own profile (any logged-in user)
+    // ---------------------------------------------------------------
+
+    #[OA\Get(path: '/users/me', tags: ['Users'], summary: 'Own profile of the logged-in user',
+        responses: [
+            new OA\Response(response: 200, description: 'The user', content: new OA\JsonContent(ref: '#/components/schemas/User')),
+        ])]
+    public static function getMe(): void
+    {
+        self::send(self::service()->getById((int) self::currentUser()['id']));
+    }
+
+    #[OA\Put(path: '/users/me', tags: ['Users'], summary: 'Replace the own profile (first_name, last_name, email; password only to change it; no role)',
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/UserInput')),
+        responses: [
+            new OA\Response(response: 200, description: 'Updated', content: new OA\JsonContent(ref: '#/components/schemas/User')),
+            new OA\Response(response: 400, ref: '#/components/responses/BadRequest'),
+            new OA\Response(response: 409, ref: '#/components/responses/Conflict'),
+        ])]
+    public static function replaceMe(): void
+    {
+        self::send(self::service()->updateOwnProfile((int) self::currentUser()['id'], self::body(), false));
+    }
+
+    #[OA\Patch(path: '/users/me', tags: ['Users'], summary: 'Change some fields of the own profile, e.g. {"phone": "+387 61 123 456"}',
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/UserInput')),
+        responses: [
+            new OA\Response(response: 200, description: 'Updated', content: new OA\JsonContent(ref: '#/components/schemas/User')),
+            new OA\Response(response: 400, ref: '#/components/responses/BadRequest'),
+            new OA\Response(response: 409, ref: '#/components/responses/Conflict'),
+        ])]
+    public static function patchMe(): void
+    {
+        self::send(self::service()->updateOwnProfile((int) self::currentUser()['id'], self::body(), true));
+    }
+
+    // ---------------------------------------------------------------
+    // All users (admin)
+    // ---------------------------------------------------------------
 
     #[OA\Get(path: '/users', tags: ['Users'], summary: 'List all users (never with passwords)',
         responses: [

@@ -6,11 +6,22 @@ require_once __DIR__ . '/BaseService.php';
 class PackageService extends BaseService
 {
     private ModelPriceDao $priceDao;
+    private PackageItemDao $itemDao;
 
     public function __construct()
     {
         parent::__construct(new PackageDao(), 'Package');
         $this->priceDao = new ModelPriceDao();
+        $this->itemDao = new PackageItemDao();
+    }
+
+    /** All packages, each with the list of what it includes ("items"), for the How to buy page. */
+    public function getAllWithItems(): array
+    {
+        return array_map(function (array $package): array {
+            $package['items'] = $this->itemDao->getForPackage((int) $package['id']);
+            return $package;
+        }, $this->dao->getAll());
     }
 
     protected function validate(array $data, bool $partial, ?int $id): array
@@ -28,7 +39,7 @@ class PackageService extends BaseService
         if (isset($clean['code'])) {
             $existing = $this->dao->getByCode($clean['code']);
             if ($existing !== null && (int) $existing['id'] !== $id) {
-                throw new ConflictException('A package with this code already exists.');
+                throw new ConflictException('A package with this code already exists.', 'code');
             }
         }
     }

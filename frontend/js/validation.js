@@ -10,7 +10,7 @@
  * (in the element with id "<field id>-error"), the field gets
  * aria-invalid="true", and a summary box lists all problems.
  *
- * This only helps the user; the PHP backend must validate again later.
+ * This only helps the user; the PHP backend (Validator.php) checks everything again.
  */
 
 import { escapeHtml } from './components.js';
@@ -164,4 +164,29 @@ export function attachValidation(form, schema, { summary = null, onValid }) {
       renderSummary(summary, form, []);
     },
   };
+}
+
+/**
+ * Shows the backend's field errors (the "details" of a 400 or 409 answer) under the fields,
+ * e.g. { email: 'An account with this e-mail already exists.' }.
+ * The browser checks first, but the server always checks again – it can know more
+ * (for example that an e-mail is already registered).
+ * @param {object} fieldNames maps API field names to form field names, e.g. { first_name: 'firstName' }
+ * @returns {boolean} true if at least one message could be shown next to a field
+ */
+export function showServerErrors(form, details = {}, fieldNames = {}) {
+  const found = Object.entries(details)
+    .map(([apiName, message]) => ({ field: form.elements.namedItem(fieldNames[apiName] ?? apiName), message }))
+    .filter(({ field }) => field && field.id);
+  if (found.length === 0) return false;
+
+  // Focus first: moving the focus makes the form re-check the field that loses it
+  // (see attachValidation), which would otherwise erase the messages written below.
+  found[0].field.focus();
+  for (const { field, message } of found) {
+    field.setAttribute('aria-invalid', 'true');
+    const errorElement = document.getElementById(`${field.id}-error`);
+    if (errorElement) errorElement.textContent = message;
+  }
+  return true;
 }

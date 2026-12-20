@@ -22,6 +22,9 @@ class AppConfig
             'email'      => '',
             'timeout'    => 5,
         ],
+        'cors' => [
+            'allowed_origins' => ['http://localhost:8000', 'http://127.0.0.1:8000'],
+        ],
         'log_directory' => __DIR__ . '/../logs',
     ];
 

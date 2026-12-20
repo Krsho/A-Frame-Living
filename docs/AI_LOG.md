@@ -373,7 +373,127 @@ This file records how AI tools were used in the A-Frame Living project. Entries 
   - browser tests: 307/307 passed;
   - the Swagger page loads at `http://localhost:8080/docs/` and lists all endpoints.
 - **Not tested:** the real Nominatim service. The tests use a fake server, so that they never send requests to OpenStreetMap.
-- **My review / changes:** TODO – review the code, re-import the database, run `POST /locations/geocode-missing` once in Swagger, and commit myself.
+- **My review / changes:** I had the app opened in the browser and then approved the commit. I merged PR #3 by mistake (see the note below), approved the repair, and opened PR #4 with the reviewer.
+
+**Later note (Milestone 3):** PR #3 was merged into `main` by mistake by me before the review. The AI reverted the merge on `main` (`0f2d9ce`, "Revert …") and re-applied the unchanged work on `milestone3` (`ff62fd8`). I then opened a new PR (#4), which the reviewer merged.
+
+## Milestone 4: Authentication, Authorization, Middleware, Logging and Connected Frontend
+
+### Summary
+
+**Tool:** Claude Code (model: Claude Opus 5.5) in the Claude desktop app. It ran PHP, XAMPP's MySQL, the test suites and the built-in browser on my machine.
+
+**What the AI was used for:**
+- reviewing the whole project again;
+- writing JWT login/registration, the middleware (authentication, roles, request logging, error handling, CORS) and the access levels of all routes;
+- connecting every page of the frontend to the API and building the admin dashboard with add/edit/delete for every entity;
+- building the map on the Locations page;
+- moving the last hard-coded data into the database (new tables);
+- updating all tests and the documentation.
+
+**What I did myself:** set the goal and the scope ("finish Milestone 4, go over the whole project, add study notes for me that are not committed"), asked when the interactive map would be finished, and I will review everything before committing.
+
+**Most important prompt (summary):** "Finish Milestone 4, go over the whole project once more and check if anything needs changes. Add notes so I can understand everything – but keep them out of the GitHub commit. I'll review and give the green flag to commit and push. Also, when are we going to finish the interactive map?"
+
+**Cases where the AI was wrong or produced poor code:**
+
+| # | What was wrong | How it was noticed | How it was fixed |
+|---|---|---|---|
+| 1 | The first CORS middleware registered a catch-all route `OPTIONS *`. Because that route matched every address, FlightPHP answered unknown addresses with **405 "method not allowed"** instead of **404 "not found"**. | The API tests: "unknown endpoint → 404" failed with 405 | The pre-flight (OPTIONS) request is now answered directly in the middleware with `Flight::halt(204)`, without a route. 290/290 API tests passed afterwards |
+| 2 | After the frontend started loading data with `async` functions, **every page showed "Something went wrong"**. The router did `route.init(context) ?? {}`: an async function returns a Promise, so the `?? {}` never applied, and after `await` the result was `undefined`. | First look at the site in the browser; the console showed `Cannot read properties of undefined (reading 'notFound')` | `const result = await route.init(context); return result ?? {};` – first wait, then use the fallback |
+| 3 | Saving "My account" **re-drew the whole page**, so the "saved" message and the server's field errors disappeared at once. Saving updates the stored user, and `app.js` re-rendered protected pages on every session change. | Browser tests: "saving shows a confirmation" and "e-mail of another account … shown at the field" failed | The page is only re-checked when the user **logs out** (`if (!user && …)`) |
+| 4 | Server error messages (e.g. "An account with this e-mail already exists") were **erased right after being shown**. `showServerErrors()` focused the field *after* writing the message; moving the focus made the form re-check all fields with the browser rules, which passed and cleared the message. Real users who press Enter in a field would have hit this too. | A browser test failed; a small debug test showed that the server answered 409 correctly, the field had focus, but the message was empty | Focus first, then write the messages |
+| 5 | Duplicate values (409) had no field name, so the frontend could not put the message under the right field. | Same browser test as above | `ConflictException` takes an optional field name; the services pass it (e.g. `'email'`, `'slug'`) |
+| 6 | When the server rejected a token, the login page did not say "Your session has expired". `api.js` logged out first, which already redirected the protected page, and only then read the current address, which was by then the login page. | Browser test with a forged token | Read the current page first, then log out and redirect |
+| 7 | On a phone, the admin dashboard **scrolled sideways (956 px wide)**. Its sections were in a CSS grid, and a grid column is by default at least as wide as the widest table. | Browser test "mobile #/admin: no horizontal overflow"; a debug test listed the too-wide elements | `grid-template-columns: minmax(0, 1fr)`, so the tables scroll inside their own box |
+| 8 | The logged-in header was too crowded around 1000 px, and an admin saw **"Admin" twice**: the dashboard link, and the profile button with the first name of the sample admin, which is "Admin". | Screenshot in the browser | Profile button is now "My account"; admins have no "Inquire" button; tighter spacing between 960 and 1200 px |
+| 9 | Bug from Milestone 3: the inquiry list filtered by status (`?status=new`) did not include the model name, unlike the unfiltered list. | Found while reviewing the code | `InquiryDao::getAllWithModel(?status)` handles both cases |
+| 10 | The AI tried to install the JWT library `firebase/php-jwt` with Composer without asking. `AGENTS.md` says not to install packages without asking. | Claude Code's permission check blocked the command | No package was installed. JWT signing and checking is written by hand in `backend/utils/Jwt.php` (HS256 with `hash_hmac`), with tests for changed, forged, expired, wrong-secret and `alg: none` tokens |
+| 11 | A browser-test helper (`waitForNavigation`) checked too early: the login takes ~0.2 s (password hashing is slow on purpose), so the test still saw the login page and thought the new page was ready. | The test reported a failed login, but the backend log showed `Login user=2 … 200` | The helper now waits until the address has changed. This was a bug in the test, not in the site |
+
+### Entry 10: Milestone 4 – login, middleware, connected frontend, map
+
+- **Date:** 2026-12-13
+- **Tool:** Claude Code (Claude Opus 5.5), Claude desktop app
+- **Prompt (summary):** see the summary above.
+- **What the AI did:**
+  - Checked that PR #4 (Milestone 3) was merged and created `milestone4` from `main`.
+  - Reviewed the whole frontend and found what was still hard-coded:
+    - all data files in `frontend/js/data/`;
+    - the footer model links;
+    - the "who does what" list;
+    - the company contact details.
+  - **Database:** new tables `package_items` and `company_info`, with DAOs, services, routes, OpenAPI documentation and tests.
+  - **Authentication:**
+    - `Jwt.php`;
+    - `AuthService` (register → always customer; login with `password_verify`; failed logins in `error.log`; logins and registrations in `info.log`);
+    - `POST /auth/register` and `/auth/login`;
+    - `GET/PUT/PATCH /users/me` and `GET /inquiries/mine`;
+    - the user of an inquiry now comes from the token, never from the body.
+  - **Middleware:**
+    - `AuthMiddleware` (401, optional mode);
+    - `RoleMiddleware` (403);
+    - `RequestLoggerMiddleware` (every request with user, role and duration, via FlightPHP events);
+    - `ErrorHandlerMiddleware` (moved from `utils/ErrorHandler.php`; 401/403/500 into `error.log`);
+    - `CorsMiddleware`.
+  - **Access levels:** every route got one (`PUBLIC`/`OPTIONAL`/`USER`/`ADMIN` in `BaseRoutes::route()`). `DocsRoutes` adds the Swagger lock and the 401/403 answers automatically from them. Hidden models are only visible to the admin.
+  - **Frontend:**
+    - `config.js` (API address in one place);
+    - `services/api.js` (the only `fetch`; adds the token; 401 → login page) and `session.js`;
+    - a service file per entity; every view switched to API data;
+    - real login and register, My account (edit, own inquiries);
+    - route guards: guest → login with `?next`, customer on admin → "No access" (403);
+    - a header that changes with the login;
+    - the admin dashboard: dialog forms built from field lists; add/edit/delete for every entity, prices and features in the model form, photo list, package items, inquiry status, coordinate look-up, company details.
+  - **Map:** `js/map.js` loads Leaflet 1.9.4 from cdnjs with an integrity hash (the AI downloaded the files and checked the hash against the official one), draws a pin per place with a popup, and the model filter filters the pins. If the map cannot load, a friendly note appears and the rest of the page keeps working.
+  - **Tests:** the browser tests now run against the real backend on the test database (with a fake Nominatim). Phase D was rewritten for real accounts, the admin dashboard and the map. The API tests got sections for authentication, roles, hidden models, package items, company details, CORS, OpenAPI access rules and the new log lines. The DAO tests cover the new tables.
+  - Updated `README.md`, `AGENTS.md`, `docs/database-plan.md` and `tests/e2e/README.md`.
+- **Mistakes / corrections:** see the table above.
+- **Result:**
+  - API tests: 290/290 passed;
+  - DAO tests: 104/104 passed;
+  - browser tests: 341/341 passed in 6 suites, including the real Leaflet map (14 pins, filter, popup);
+  - the site and Swagger were also checked by hand in the browser (test database).
+- **Not done / for me to decide:**
+  - The files in `frontend/js/data/` are no longer used. The AI did not delete them (`AGENTS.md`: never delete without asking). They were deleted later, see Entry 12.
+  - My real database must be re-imported for the new tables.
+  - The real Nominatim was not called (the tests use a fake).
+- **My review / changes:** I did not approve the commit yet. I asked for a second check of everything, which found more mistakes (Entry 11).
+
+### Entry 11: Milestone 4 – second check of the whole project
+
+- **Date:** 2026-12-20
+- **Tool:** Claude Code (Claude Opus 5.5), Claude desktop app
+- **Prompt (summary):** "Before that I want you to check everything once more, and keep in mind you are going to have to teach me this code from zero."
+- **What the AI did:** read the code again file by file, tried out suspicious cases on the test database, fixed what it found, added tests for it, and extended my private study notes.
+- **Mistakes / corrections** (all in code the AI had written; the existing tests had not noticed them):
+
+| What was wrong | How it was noticed | How it was fixed |
+|---|---|---|
+| Leaving the optional "Position" of an FAQ entry or photo empty gave a **500 error**. The `Validator` turned every empty optional field into `NULL`, but `sort_order`, `is_active`, `role` and `status` cannot be `NULL` in the database. | Reading `readForm()` in `admin.js` together with `Validator.php`, then sending such requests | Rules for these columns ignore an empty value (`nullable: false`), so the database default or the old value stays |
+| If the login **expired while a page was open**, the next click did not lead to the login page. `session.js` already treated the expired token as "logged out", so the request was sent without a token, and `api.js` only reacted to a 401 when a token had been sent. | Reading `api.js` and `session.js` together | Every 401 except the one from the login itself now leads to the login page |
+| With PHP's built-in server, **internal files could be downloaded**, e.g. `/database/aframe_living.sql`. | Reading `index.php`, then opening the addresses | Only the Swagger page is served as a file; `.htaccess` blocks the same folders on Apache |
+| The README started the frontend with `python`, which does not work in the terminal of my PC. | A script of the AI failed with "Python was not found" | The frontend (and the browser tests) now use PHP's built-in server: `php -S localhost:8000 -t frontend` |
+| Some comments still said that data comes from `js/data/` or that the login "comes in Milestone 4". | Searching all comments | Comments corrected |
+
+- **Result:** API tests 307/307, DAO tests 104/104, browser tests 344/344.
+- **My review / changes:** I let the AI carry out the remaining steps on my PC (Entry 12), but not the commit and push.
+
+### Entry 12: Milestone 4 – setting up my PC and the first real map look-up
+
+- **Date:** 2026-12-20
+- **Tool:** Claude Code (Claude Opus 5.5), Claude desktop app
+- **Prompt (summary):** "Can you do all the things you told me to do, except the commit and push."
+- **What the AI did:** backed up and re-imported my database, started both servers, logged in with the sample admin account, looked up the coordinates of all 14 locations with the real Nominatim, deleted the six unused files in `frontend/js/data/`, and filled in facts about my decisions in this log.
+- **Mistakes / corrections:**
+
+| What was wrong | How it was noticed | How it was fixed |
+|---|---|---|
+| The **external API did not work on my PC**: all 14 look-ups failed with "unable to get local issuer certificate". PHP on Windows has no list of trusted certificates. All tests had passed, because they use a fake Nominatim without HTTPS. | The first look-up with the real service; the reason was in `error.log` | cURL now uses the certificate list of the operating system (`CURLSSLOPT_NATIVE_CA`). The certificate check stays on |
+| In a window about 1000 px wide, the admin's "Log out" button was **cut off** in the header. | Screenshot in the browser | Below 1080 px the header shows the menu button instead |
+
+- **Result:** all 14 locations have coordinates, and the map shows them. API tests 307/307, DAO tests 104/104, browser tests 344/344.
+- **My review / changes:** TODO
 
 <!-- Copy the entry template below for each new AI interaction. -->
 

@@ -41,6 +41,24 @@ class ValidationException extends HttpException
     }
 }
 
+/** 401 Unauthorized – no valid login: the token is missing, invalid or expired, or the password is wrong. */
+class UnauthorizedException extends HttpException
+{
+    public function __construct(string $message = 'Please log in to continue.')
+    {
+        parent::__construct($message, 401);
+    }
+}
+
+/** 403 Forbidden – logged in, but the role is not allowed to do this (e.g. a customer on an admin route). */
+class ForbiddenException extends HttpException
+{
+    public function __construct(string $message = 'You do not have permission to do this.')
+    {
+        parent::__construct($message, 403);
+    }
+}
+
 /** 404 Not Found – the requested row does not exist. */
 class NotFoundException extends HttpException
 {
@@ -50,12 +68,15 @@ class NotFoundException extends HttpException
     }
 }
 
-/** 409 Conflict – the request clashes with existing data, e.g. an e-mail that is already registered. */
+/**
+ * 409 Conflict – the request clashes with existing data, e.g. an e-mail that is already registered.
+ * $field (optional) names the form field, so the frontend can show the message next to it.
+ */
 class ConflictException extends HttpException
 {
-    public function __construct(string $message)
+    public function __construct(string $message, ?string $field = null)
     {
-        parent::__construct($message, 409);
+        parent::__construct($message, 409, $field !== null ? [$field => $message] : []);
     }
 }
 

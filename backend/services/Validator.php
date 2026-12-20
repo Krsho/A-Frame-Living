@@ -11,6 +11,10 @@
  *
  * - Every rule describes one field. Fields that were not described are "unknown"
  *   and rejected, so a typo like "nmae" is reported instead of silently ignored.
+ * - An optional field that is sent empty ("" or null) is saved as NULL ("no value").
+ *   Some columns cannot be NULL (e.g. is_active, role, sort_order). Their rules use
+ *   $nullable = false: an empty value is then ignored, so a new row gets the default
+ *   value of the database and an existing row keeps its old value.
  * - $partial = true is for PATCH: missing fields are fine, only the sent fields are checked.
  * - validate() returns only the checked fields (strings trimmed, numbers converted),
  *   or throws a ValidationException (HTTP 400) with one message per invalid field.
@@ -63,8 +67,8 @@ class Validator
         });
     }
 
-    /** Whole number, e.g. 3 or "3". */
-    public function integer(string $field, bool $required = false, int $min = 0, int $max = PHP_INT_MAX): static
+    /** Whole number, e.g. 3 or "3". $nullable = false for columns that cannot be NULL, e.g. sort_order. */
+    public function integer(string $field, bool $required = false, int $min = 0, int $max = PHP_INT_MAX, bool $nullable = true): static
     {
         return $this->rule($field, $required, function ($value) use ($min, $max) {
             $number = filter_var($value, FILTER_VALIDATE_INT);
@@ -75,7 +79,7 @@ class Validator
                 return [false, "Must be between {$min} and {$max}."];
             }
             return [true, $number];
-        });
+        }, $nullable);
     }
 
     /** Number with decimals, e.g. 56 or 5.8. Stored as a string so DECIMAL columns keep their exact value. */
@@ -102,7 +106,7 @@ class Validator
                 return [false, 'Must be true or false.'];
             }
             return [true, $bool ? 1 : 0];
-        });
+        }, nullable: false);
     }
 
     /** One value from a fixed list, e.g. an inquiry status. */
@@ -113,7 +117,7 @@ class Validator
                 return [false, 'Must be one of: ' . implode(', ', $allowed) . '.'];
             }
             return [true, $value];
-        });
+        }, nullable: false);
     }
 
     /** Date in the format YYYY-MM-DD. */
@@ -139,7 +143,7 @@ class Validator
                 return [false, 'Must contain at least one letter and one digit.'];
             }
             return [true, $value]; // not trimmed: spaces are allowed in passwords
-        });
+        }, nullable: false);
     }
 
     /** Adds an error found by the service itself, e.g. "this model does not exist". */
@@ -178,9 +182,10 @@ class Validator
     // ---------------------------------------------------------------
 
     /**
-     * @param callable $check function($value): [bool $ok, mixed $cleanValueOrErrorMessage]
+     * @param callable $check    function($value): [bool $ok, mixed $cleanValueOrErrorMessage]
+     * @param bool     $nullable false if the column cannot be NULL: an empty value is ignored
      */
-    private function rule(string $field, bool $required, callable $check): static
+    private function rule(string $field, bool $required, callable $check, bool $nullable = true): static
     {
         $this->knownFields[] = $field;
 
@@ -192,12 +197,12 @@ class Validator
             return $this;
         }
 
-        // Field sent but empty: null for optional fields, an error for required ones.
+        // Field sent but empty: an error for required fields, null (or ignored) for optional ones.
         $value = $this->data[$field];
         if ($value === null || (is_string($value) && trim($value) === '')) {
             if ($required) {
                 $this->errors[$field] = 'This field is required.';
-            } else {
+            } elseif ($nullable) {
                 $this->clean[$field] = null;
             }
             return $this;

@@ -134,7 +134,8 @@
   gap: var(--space-3);
 }
 
-@media (min-width: 960px) {
+/* Below 1080 px the links and the admin's buttons do not fit next to the logo: show the menu button. */
+@media (min-width: 1080px) {
   .nav-toggle {
     display: none;
   }
@@ -146,6 +147,7 @@
     gap: var(--space-6);
     position: static;
     max-height: none;
+    overflow: visible;
     padding: 0;
     background: none;
     border: 0;
@@ -163,6 +165,11 @@
     padding: var(--space-2) 0;
     border: 0;
     font-size: 0.95rem;
+    white-space: nowrap;
+  }
+
+  .site-nav__actions .btn {
+    white-space: nowrap;
   }
 
   .site-nav__list a::after {
@@ -181,6 +188,16 @@
   .site-nav__list a[aria-current="page"]::after {
     transform: scaleX(1);
   }
+}
+
+/* Between 960 and 1200 px the logged-in buttons need a bit more room. */
+@media (min-width: 1080px) and (max-width: 1199px) {
+  .site-nav,
+  .site-nav.is-open { gap: var(--space-4); }
+
+  .site-nav__list { gap: var(--space-4); }
+
+  .site-nav__actions { gap: var(--space-2); }
 }
 
 /* ---------- Buttons ---------- */
@@ -237,6 +254,18 @@
 .btn--ghost:hover {
   border-color: var(--color-ink);
   color: var(--color-ink);
+}
+
+/* For "Delete" buttons */
+.btn--danger {
+  background: transparent;
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.btn--danger:hover {
+  background: var(--color-error);
+  color: #fff;
 }
 
 .btn--light {

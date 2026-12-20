@@ -9,12 +9,12 @@ class FeatureRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /features', [self::class, 'getAll']);
-        Flight::route('GET /features/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('POST /features', [self::class, 'create']);
-        Flight::route('PUT /features/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /features/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /features/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /features', [self::class, 'getAll']);
+        self::route('GET /features/@id:[0-9]+', [self::class, 'getOne']);
+        self::route('POST /features', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /features/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /features/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /features/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): FeatureService

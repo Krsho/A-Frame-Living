@@ -3,11 +3,13 @@
  *
  * Most functions return an HTML string so views can combine them,
  * e.g. `container.innerHTML = houses.map(houseCard).join('')`.
- * All text values pass through escapeHtml() so that, once the data
- * comes from the API, it cannot inject HTML into the page.
+ * All text values pass through escapeHtml(), because the data comes from the
+ * API (and so from the database): a name like "<script>…" must be shown as
+ * text, never run as HTML (protection against XSS).
+ *
+ * Functions that show prices need the list of packages from the API
+ * (fetchPackages() in js/services/packages.js), e.g. houseCard(house, packages).
  */
-
-import { packages } from './data/packages.js';
 
 const priceFormatter = new Intl.NumberFormat('en-IE', {
   style: 'currency',
@@ -95,8 +97,10 @@ export function featureChips(house) {
   return `<ul class="chip-list" aria-label="Features">${chips}</ul>`;
 }
 
-export function priceBlock(house) {
+/** The price of the house in each package, e.g. ROH BAU €22,000 · Turnkey €48,000. */
+export function priceBlock(house, packages) {
   const items = packages
+    .filter((pkg) => house.prices[pkg.key] !== undefined)
     .map((pkg) => `
       <div>
         <dt>${escapeHtml(pkg.name)}</dt>
@@ -106,7 +110,7 @@ export function priceBlock(house) {
   return `<dl class="prices">${items}</dl>`;
 }
 
-// Inquiry statuses (same values as the planned `inquiries.status` column).
+// Inquiry statuses (same values as the `inquiries.status` column in the database).
 const inquiryStatusLabels = {
   new: 'New',
   in_progress: 'In progress',
@@ -121,27 +125,27 @@ export function statusBadge(status) {
 }
 
 /**
- * The two packages with their descriptions. When a house is given,
+ * The packages with their descriptions. When a house is given,
  * each card also shows that model's price for the package.
  */
-export function packageCards(house = null) {
+export function packageCards(packages, house = null) {
   const cards = packages
     .map((pkg) => `
       <li class="package-card">
         <h3 class="package-card__name">${escapeHtml(pkg.name)}</h3>
-        ${house ? `<p class="package-card__price">${formatPrice(house.prices[pkg.key])}</p>` : ''}
+        ${house && house.prices[pkg.key] !== undefined ? `<p class="package-card__price">${formatPrice(house.prices[pkg.key])}</p>` : ''}
         <p class="package-card__text">${escapeHtml(pkg.description)}</p>
       </li>`)
     .join('');
   return `<ul class="package-cards">${cards}</ul>`;
 }
 
-export function houseCard(house) {
+export function houseCard(house, packages) {
   const detailUrl = `#/houses/${encodeURIComponent(house.slug)}`;
   return `
     <article class="house-card">
       <a class="house-card__media media media--3x2" href="${detailUrl}" tabindex="-1" aria-hidden="true">
-        ${image(house.images[0])}
+        ${house.images[0] ? image(house.images[0]) : image({ src: '', alt: house.name })}
       </a>
       <div class="house-card__body">
         <p class="eyebrow">${escapeHtml(specLine(house))}</p>
@@ -149,7 +153,7 @@ export function houseCard(house) {
         <p class="house-card__summary">${escapeHtml(house.summary)}</p>
         ${featureChips(house)}
         <div class="house-card__footer">
-          ${priceBlock(house)}
+          ${priceBlock(house, packages)}
           <a class="btn btn--outline" href="${detailUrl}">
             View details<span class="visually-hidden"> of the ${escapeHtml(house.name)} model</span>
           </a>

@@ -18,7 +18,11 @@
 
 require_once __DIR__ . '/../../backend/config/Database.php';
 
-const TEST_DB = 'aframe_living_test';
+// TEST_DB_NAME lets two test programs run at the same time, each with its own database.
+define('TEST_DB', getenv('TEST_DB_NAME') ?: 'aframe_living_test');
+if (!str_starts_with(TEST_DB, 'aframe_living_test')) {
+    exit("TEST_DB_NAME must start with aframe_living_test (the tests delete and rebuild this database).\n");
+}
 const FAKE_NOMINATIM = 'http://127.0.0.1:8093';
 const API = 'http://127.0.0.1:8091';
 const API_NOMINATIM_DOWN = 'http://127.0.0.1:8092';
@@ -40,11 +44,26 @@ function check(string $name, bool $ok, string $detail = ''): void
     echo ($ok ? 'PASS' : 'FAIL') . "  {$name}" . ($detail !== '' && !$ok ? "  ({$detail})" : '') . PHP_EOL;
 }
 
+/*
+ * Who sends the requests: the JWT in $GLOBALS['token'] is added to every request
+ * as "Authorization: Bearer <token>". asGuest() sends none.
+ * Most tests run as the admin, because most endpoints that change data are admin-only.
+ */
+$GLOBALS['token'] = null;
+$GLOBALS['tokens'] = [];
+
+function asGuest(): void { $GLOBALS['token'] = null; }
+function asAdmin(): void { $GLOBALS['token'] = $GLOBALS['tokens']['admin']; }
+function asCustomer(): void { $GLOBALS['token'] = $GLOBALS['tokens']['customer']; }
+
 /** Sends an HTTP request. Returns [status code, decoded JSON body (or raw text)]. */
 function http(string $method, string $path, mixed $body = null, string $base = API): array
 {
     $curl = curl_init($base . $path);
     $headers = ['Accept: application/json'];
+    if ($GLOBALS['token'] !== null) {
+        $headers[] = 'Authorization: Bearer ' . $GLOBALS['token'];
+    }
     if ($body !== null) {
         $headers[] = 'Content-Type: application/json';
         curl_setopt($curl, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body));
@@ -133,6 +152,16 @@ register_shutdown_function(function () use ($servers) {
     }
 });
 echo "Servers started (backend " . API . ", fake Nominatim " . FAKE_NOMINATIM . ")\n\n";
+
+// Log in once as the sample admin and the sample customer Ana (passwords from the .sql file).
+foreach (['admin' => ['admin@aframe-living.example', 'Admin123!'], 'customer' => ['ana.kovac@example.com', 'Customer123!']] as $role => [$email, $password]) {
+    [$status, $login] = http('POST', '/auth/login', ['email' => $email, 'password' => $password]);
+    if ($status !== 200 || empty($login['token'])) {
+        exit("Could not log in as {$role} (HTTP {$status}): " . json_encode($login) . "\n");
+    }
+    $GLOBALS['tokens'][$role] = $login['token'];
+}
+asAdmin();
 
 $db = new PDO(
     sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $settings['host'], $settings['port'], TEST_DB, $settings['charset']),
@@ -275,18 +304,24 @@ expect('model without projects can be deleted', 200, 'DELETE', "/houses/{$modelI
 expect('deleted model is gone', 404, 'GET', "/houses/{$modelId}");
 
 echo "\n--- Inquiries ---\n";
+asAdmin();
 check('5 inquiries', count(expect('list inquiries', 200, 'GET', '/inquiries')) === 5);
 check('filter by status', array_unique(array_column(expect('new only', 200, 'GET', '/inquiries?status=new'), 'status')) === ['new']);
 expect('unknown status filter', 400, 'GET', '/inquiries?status=deleted');
+asGuest();
 $inquiry = expect('send an inquiry as a guest', 201, 'POST', '/inquiries', [
     'model_id' => 3, 'name' => 'Test Guest', 'email' => 'Guest@Example.com', 'subject' => 'Scandinavia question', 'message' => 'Is a basement possible?',
 ]);
 $inquiryId = (int) ($inquiry['id'] ?? 0);
 check('new inquiry has status "new" and lowercase e-mail', ($inquiry['status'] ?? '') === 'new' && $inquiry['email'] === 'guest@example.com');
+check('a guest inquiry has no user', array_key_exists('user_id', $inquiry ?? []) && $inquiry['user_id'] === null);
 expect('status cannot be chosen when sending', 400, 'POST', '/inquiries', ['name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => 'Hello there!', 'status' => 'closed']);
 $bad = expect('invalid inquiry', 400, 'POST', '/inquiries', ['name' => 'A', 'email' => 'not-an-email', 'subject' => 'Hi', 'message' => 'short']);
 check('all four fields reported', count($bad['details'] ?? []) === 4, json_encode($bad['details'] ?? null));
-expect('unknown user', 400, 'POST', '/inquiries', ['user_id' => 999, 'name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => 'Hello there!']);
+$bad = expect('user_id cannot be sent (it comes from the token)', 400, 'POST', '/inquiries', ['user_id' => 3, 'name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => 'Hello there!']);
+check('user_id reported as unknown field', isset($bad['details']['user_id']));
+expect('a guest cannot list inquiries', 401, 'GET', '/inquiries');
+asAdmin();
 $changed = expect('admin changes the status', 200, 'PATCH', "/inquiries/{$inquiryId}", ['status' => 'answered']);
 check('status changed', ($changed['status'] ?? '') === 'answered');
 expect('invalid status', 400, 'PATCH', "/inquiries/{$inquiryId}", ['status' => 'deleted']);
@@ -333,6 +368,9 @@ expect('PUT an FAQ entry', 200, 'PUT', "/faqs/{$faqId}", ['category' => 'process
 expect('PATCH removes only the label', 400, 'PATCH', "/faqs/{$faqId}", ['link_label' => null]);
 expect('PATCH an FAQ entry', 200, 'PATCH', "/faqs/{$faqId}", ['sort_order' => 9]);
 expect('delete the FAQ entry', 200, 'DELETE', "/faqs/{$faqId}");
+$faq = expect('empty position: the default 0 is used', 201, 'POST', '/faqs', ['category' => 'process', 'question' => 'An empty position?', 'answer' => 'It becomes 0.', 'sort_order' => null]);
+check('the position is 0', ($faq['sort_order'] ?? null) === 0, json_encode($faq));
+http('DELETE', '/faqs/' . ($faq['id'] ?? 0));
 expect('deleted entry is gone', 404, 'GET', "/faqs/{$faqId}");
 
 echo "\n--- Locations and the external API (fake Nominatim) ---\n";
@@ -380,6 +418,155 @@ $saved = expect('location is still saved while Nominatim is down', 201, 'POST', 
 check('saved without coordinates (failed)', array_key_exists('latitude', $saved ?? []) && $saved['latitude'] === null && ($saved['geocoding']['status'] ?? '') === 'failed', json_encode($saved));
 expect('the rest of the API keeps working', 200, 'GET', '/houses', null, API_NOMINATIM_DOWN);
 
+echo "\n--- Authentication (register, login, tokens) ---\n";
+require_once $root . '/backend/exceptions/HttpExceptions.php';
+require_once $root . '/backend/utils/Jwt.php';
+const TEST_SECRET = 'test-secret-only-for-the-automated-tests-0123456789'; // same as test-bootstrap.php
+
+asGuest();
+$registered = expect('register a new customer', 201, 'POST', '/auth/register', ['first_name' => 'Amra', 'last_name' => 'Begić', 'email' => 'amra@example.com', 'password' => 'Secret123']);
+check('register returns a token and a customer', !empty($registered['token']) && ($registered['user']['role'] ?? '') === 'customer' && !isset($registered['user']['password_hash']));
+expect('nobody can register as admin', 400, 'POST', '/auth/register', ['first_name' => 'Evil', 'last_name' => 'User', 'email' => 'evil@example.com', 'password' => 'Secret123', 'role' => 'admin']);
+expect('register with a used e-mail', 409, 'POST', '/auth/register', ['first_name' => 'A', 'last_name' => 'B', 'email' => 'amra@example.com', 'password' => 'Secret123']);
+$bad = expect('register with a weak password', 400, 'POST', '/auth/register', ['first_name' => 'A', 'last_name' => 'B', 'email' => 'weak2@example.com', 'password' => 'password']);
+check('password rule explained', isset($bad['details']['password']));
+
+$login = expect('log in with the new account', 200, 'POST', '/auth/login', ['email' => 'AMRA@example.com', 'password' => 'Secret123']);
+check('login answer: token, expiry and user without password', !empty($login['token']) && ($login['expires_in'] ?? 0) > 0 && !isset($login['user']['password_hash']));
+$wrong = expect('wrong password', 401, 'POST', '/auth/login', ['email' => 'amra@example.com', 'password' => 'Wrong123']);
+$unknown = expect('unknown e-mail', 401, 'POST', '/auth/login', ['email' => 'nobody@example.com', 'password' => 'Secret123']);
+check('same message for wrong password and unknown e-mail', ($wrong['error'] ?? 1) === ($unknown['error'] ?? 2));
+expect('login without password', 400, 'POST', '/auth/login', ['email' => 'amra@example.com']);
+
+$payload = json_decode(base64_decode(strtr(explode('.', $login['token'])[1], '-_', '+/')), true);
+check('token payload: user id, role, expiry (no password)', ($payload['sub'] ?? 0) === $registered['user']['id'] && $payload['role'] === 'customer' && $payload['exp'] > time() && !isset($payload['password']));
+
+expect('admin route without a token', 401, 'GET', '/users');
+$GLOBALS['token'] = 'not-a-jwt';
+expect('garbage token', 401, 'GET', '/users/me');
+$parts = explode('.', $login['token']);
+$parts[1] = rtrim(strtr(base64_encode(json_encode(['sub' => 1, 'role' => 'admin', 'exp' => time() + 3600])), '+/', '-_'), '=');
+$GLOBALS['token'] = implode('.', $parts);
+expect('changed payload (pretending to be admin): signature no longer matches', 401, 'GET', '/users');
+$GLOBALS['token'] = Jwt::encode(['sub' => 1, 'role' => 'admin', 'exp' => time() + 3600], 'some-other-secret-0123456789-0123456789');
+expect('token signed with another secret', 401, 'GET', '/users');
+$GLOBALS['token'] = Jwt::encode(['sub' => 1, 'role' => 'admin', 'exp' => time() - 10], TEST_SECRET);
+$expired = expect('expired token', 401, 'GET', '/users');
+check('expired token is explained', str_contains($expired['error'] ?? '', 'expired'));
+$none = rtrim(strtr(base64_encode('{"alg":"none","typ":"JWT"}'), '+/', '-_'), '=') . '.' . $parts[1] . '.';
+$GLOBALS['token'] = $none;
+expect('"alg: none" token is rejected', 401, 'GET', '/users');
+[$status] = (function () use ($login) {
+    $curl = curl_init(API . '/users/me');
+    curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['Authorization: Token ' . $login['token']]]);
+    curl_exec($curl);
+    return [(int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE)];
+})();
+check('Authorization header without "Bearer"  [-> 401]', $status === 401, "got {$status}");
+
+echo "\n--- Roles (customer vs admin) ---\n";
+$GLOBALS['token'] = $login['token'];
+$me = expect('own profile', 200, 'GET', '/users/me');
+check('own profile is the logged-in user', ($me['email'] ?? '') === 'amra@example.com');
+$changed = expect('change own phone', 200, 'PATCH', '/users/me', ['phone' => '+387 61 222 333']);
+check('phone saved', ($changed['phone'] ?? '') === '+387 61 222 333');
+expect('cannot make yourself admin', 400, 'PATCH', '/users/me', ['role' => 'admin']);
+expect('cannot take an e-mail that is used', 409, 'PATCH', '/users/me', ['email' => 'ana.kovac@example.com']);
+expect('customer cannot list users', 403, 'GET', '/users');
+expect('customer cannot delete a model', 403, 'DELETE', '/houses/1');
+expect('customer cannot change the company details', 403, 'PATCH', '/company', ['phone' => '+387 33 111 111']);
+expect('customer cannot see hidden models', 403, 'GET', '/houses?include_inactive=true');
+$sent = expect('customer sends an inquiry', 201, 'POST', '/inquiries', ['model_id' => 2, 'name' => 'Amra Begić', 'email' => 'amra@example.com', 'subject' => 'Norway question', 'message' => 'Can the Norway have a sauna?']);
+check('inquiry is linked to the customer from the token', ($sent['user_id'] ?? 0) === $registered['user']['id']);
+$mine = expect('own inquiries', 200, 'GET', '/inquiries/mine');
+check('own inquiries: only this customer\'s, with model name', count($mine) === 1 && $mine[0]['model_name'] === 'Norway');
+asCustomer();
+check('Ana sees only her own 2 inquiries', count(http('GET', '/inquiries/mine')[1]) === 2);
+asGuest();
+expect('guest cannot see "my inquiries"', 401, 'GET', '/inquiries/mine');
+asAdmin();
+expect('admin deletes the new account', 200, 'DELETE', '/users/' . $registered['user']['id']);
+$GLOBALS['token'] = $login['token'];
+$gone = expect('token of a deleted account no longer works', 401, 'GET', '/users/me');
+check('deleted account is explained', str_contains($gone['error'] ?? '', 'no longer exists'));
+
+echo "\n--- Hidden models ---\n";
+asAdmin();
+expect('admin hides Atlantic', 200, 'PATCH', '/houses/1', ['is_active' => false]);
+asGuest();
+check('hidden model is not in the public list', !in_array('atlantic', array_column(http('GET', '/houses')[1], 'slug'), true));
+expect('hidden model page is "not found" for visitors', 404, 'GET', '/houses/atlantic');
+expect('guest cannot ask for hidden models', 403, 'GET', '/houses?include_inactive=true');
+asAdmin();
+expect('admin can open the hidden model', 200, 'GET', '/houses/atlantic');
+check('admin list with hidden models', count(expect('admin lists hidden models too', 200, 'GET', '/houses?include_inactive=true')) === 4);
+expect('admin shows Atlantic again', 200, 'PATCH', '/houses/1', ['is_active' => true]);
+$catalogue = http('GET', '/houses')[1];
+check('catalogue has features and photo count', count($catalogue[3]['features'] ?? []) > 0 && ($catalogue[1]['image_count'] ?? 0) === 10, json_encode([$catalogue[3]['features'] ?? null, $catalogue[1]['image_count'] ?? null]));
+
+echo "\n--- Package items and company details ---\n";
+asGuest();
+$packages = expect('packages with what they include', 200, 'GET', '/packages');
+check('6 items per package, Turnkey includes the kitchen', count($packages[0]['items'] ?? []) === 6
+    && in_array(['Kitchen', 1], array_map(fn ($i) => [$i['item'], $i['is_included']], $packages[1]['items']), true));
+asAdmin();
+$item = expect('add an item to a package', 201, 'POST', '/packages/2/items', ['item' => 'Terrace', 'is_included' => false, 'sort_order' => 7]);
+expect('the same item twice', 409, 'POST', '/packages/2/items', ['item' => 'Terrace']);
+expect('item for an unknown package', 404, 'POST', '/packages/99/items', ['item' => 'Terrace']);
+$patched = expect('change an item', 200, 'PATCH', '/package-items/' . ($item['id'] ?? 0), ['is_included' => true]);
+check('item now included', ($patched['is_included'] ?? 0) === 1);
+expect('replace an item', 200, 'PUT', '/package-items/' . ($item['id'] ?? 0), ['item' => 'Covered terrace']);
+expect('delete an item', 200, 'DELETE', '/package-items/' . ($item['id'] ?? 0));
+check('items of one package', count(expect('items of ROH BAU', 200, 'GET', '/packages/1/items')) === 6);
+asGuest();
+$company = expect('company details are public', 200, 'GET', '/company');
+check('company details from the database', ($company['email'] ?? '') === 'info@aframe-living.example' && $company['city'] === 'Sarajevo');
+asAdmin();
+$updated = expect('admin changes the phone', 200, 'PATCH', '/company', ['phone' => '+387 33 123 456']);
+check('phone changed, rest kept', ($updated['phone'] ?? '') === '+387 33 123 456' && $updated['email'] === 'info@aframe-living.example');
+expect('invalid company e-mail', 400, 'PATCH', '/company', ['email' => 'not-an-email']);
+expect('PUT needs all required fields', 400, 'PUT', '/company', ['phone' => '+387 33 123 456']);
+
+echo "\n--- CORS (frontend on another port) ---\n";
+$cors = function (string $origin): array {
+    $curl = curl_init(API . '/inquiries');
+    curl_setopt_array($curl, [CURLOPT_CUSTOMREQUEST => 'OPTIONS', CURLOPT_RETURNTRANSFER => true, CURLOPT_HEADER => true,
+        CURLOPT_HTTPHEADER => ["Origin: {$origin}", 'Access-Control-Request-Method: POST']]);
+    $raw = (string) curl_exec($curl);
+    return [(int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), $raw];
+};
+[$status, $headers] = $cors('http://localhost:8000');
+check('pre-flight for the frontend: 204 with Allow-Origin', $status === 204 && str_contains($headers, 'Access-Control-Allow-Origin: http://localhost:8000') && str_contains($headers, 'Authorization'), "{$status}");
+[$status, $headers] = $cors('https://evil.example');
+check('another website gets no Allow-Origin header', !str_contains($headers, 'Access-Control-Allow-Origin'));
+
+echo "\n--- Empty values for columns that cannot be NULL (must never be a 500) ---\n";
+asAdmin();
+expect('empty is_active', 400, 'PATCH', '/houses/2', ['is_active' => null]);
+expect('empty role', 400, 'PATCH', '/users/2', ['role' => null]);
+expect('empty password', 400, 'PATCH', '/users/2', ['password' => '']);
+expect('empty status', 400, 'PATCH', '/inquiries/1', ['status' => null]);
+expect('empty sort_order', 400, 'PATCH', '/package-items/1', ['sort_order' => '']);
+$model = expect('an empty value next to a real change is ignored', 200, 'PATCH', '/houses/2', ['is_active' => null, 'name' => 'Norway']);
+check('is_active keeps its old value', ($model['is_active'] ?? null) === 1, json_encode($model));
+
+echo "\n--- Internal files cannot be downloaded ---\n";
+asGuest();
+foreach (['/database/aframe_living.sql', '/composer.json', '/config/config.php', '/config/config.example.php', '/services/UserService.php', '/vendor/autoload.php', '/docs/OpenApiDefinitions.php'] as $path) {
+    expect('internal file', 404, 'GET', $path);
+}
+check('the Swagger page still opens', str_contains((string) http('GET', '/docs/')[1], 'swagger-ui'));
+
+echo "\n--- OpenAPI access rules ---\n";
+asGuest();
+$doc = http('GET', '/openapi.json')[1];
+check('Swagger knows the bearer token (Authorize button)', ($doc['components']['securitySchemes']['bearerAuth']['scheme'] ?? '') === 'bearer');
+check('admin endpoint: lock, 401 and 403', isset($doc['paths']['/users']['get']['security'], $doc['paths']['/users']['get']['responses']['401'], $doc['paths']['/users']['get']['responses']['403']));
+check('customer endpoint: lock and 401, no 403', isset($doc['paths']['/inquiries/mine']['get']['security'], $doc['paths']['/inquiries/mine']['get']['responses']['401']) && !isset($doc['paths']['/inquiries/mine']['get']['responses']['403']));
+check('public endpoint: no lock', !isset($doc['paths']['/faqs']['get']['security']));
+check('login and register are documented', isset($doc['paths']['/auth/login']['post'], $doc['paths']['/auth/register']['post'], $doc['paths']['/company']['patch']));
+asAdmin();
+
 echo "\n--- Unexpected server error (database missing) ---\n";
 $crash = expect('database error becomes a 500', 500, 'GET', '/houses', null, API_DATABASE_MISSING);
 check('500 message has no SQL, paths or stack trace', ($crash['error'] ?? '') === 'Something went wrong on the server. Please try again later.' && count($crash) === 1, json_encode($crash));
@@ -390,7 +577,11 @@ $infoLog = (string) @file_get_contents($logDir . '/info.log');
 check('error.log: Nominatim failure (connection)', str_contains($errorLog, 'ERROR Nominatim request failed'), $errorLog);
 check('error.log: Nominatim HTTP 500', str_contains($errorLog, 'ERROR Nominatim returned HTTP 500'));
 check('info.log: successful Nominatim call', (bool) preg_match('/^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] INFO Nominatim GET \/search 200 found/m', $infoLog));
-check('error.log: the 500 with the PDOException', (bool) preg_match('/ERROR GET \/houses 500 PDOException: .+ \(Database\.php:\d+\)/', $errorLog), $errorLog);
+check('error.log: the 500 with the PDOException', (bool) preg_match('/ERROR GET \/houses user=\S+ 500 PDOException: .+ \(Database\.php:\d+\)/', $errorLog), $errorLog);
+check('info.log: every request with user and role', (bool) preg_match('/INFO GET \/houses 200 user=guest role=guest \d+ms/', $infoLog) && (bool) preg_match('/INFO DELETE \/users\/\d+ 200 user=1 role=admin \d+ms/', $infoLog));
+check('info.log: login and registration', (bool) preg_match('/INFO Login user=\d+ role=customer/', $infoLog) && (bool) preg_match('/INFO Registration user=\d+ email=amra@example.com/', $infoLog));
+check('error.log: failed login', str_contains($errorLog, 'ERROR Failed login email=amra@example.com'));
+check('error.log: rejected 401 and 403 requests', (bool) preg_match('/ERROR GET \/users user=guest 401 rejected/', $errorLog) && (bool) preg_match('/ERROR GET \/users user=\d+ 403 rejected/', $errorLog));
 check('logs contain no stack traces', !str_contains($errorLog, '#0 '));
 
 // ---------------------------------------------------------------------

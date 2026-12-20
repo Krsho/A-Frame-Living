@@ -25,15 +25,21 @@ class InquiryDao extends BaseDao
         );
     }
 
-    /** All inquiries with the model name, newest first (for the admin dashboard). */
-    public function getAllWithModel(): array
+    /**
+     * All inquiries with the model name, newest first (for the admin dashboard).
+     * @param string|null $status only this status ('new', 'in_progress', 'answered', 'closed'), or null for all
+     */
+    public function getAllWithModel(?string $status = null): array
     {
-        return $this->query(
-            'SELECT i.*, h.name AS model_name, h.slug AS model_slug
-             FROM inquiries i
-             LEFT JOIN house_models h ON h.id = i.model_id
-             ORDER BY i.created_at DESC, i.id DESC'
-        );
+        $sql = 'SELECT i.*, h.name AS model_name, h.slug AS model_slug
+                FROM inquiries i
+                LEFT JOIN house_models h ON h.id = i.model_id';
+        $params = [];
+        if ($status !== null) {
+            $sql .= ' WHERE i.status = ?';
+            $params[] = $status;
+        }
+        return $this->query($sql . ' ORDER BY i.created_at DESC, i.id DESC', $params);
     }
 
     /** @param string $status 'new', 'in_progress', 'answered' or 'closed' */
