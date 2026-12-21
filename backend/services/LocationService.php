@@ -121,7 +121,7 @@ class LocationService extends BaseService
         if ($city !== null && $country !== null) {
             $existing = $this->dao->getByCity($city, $country);
             if ($existing !== null && (int) $existing['id'] !== $id) {
-                throw new ConflictException('This location already exists.');
+                throw new ConflictException('This location already exists.', 'city');
             }
         }
     }

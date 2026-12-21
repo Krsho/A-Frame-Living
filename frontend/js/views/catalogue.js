@@ -1,22 +1,30 @@
 /*
  * Catalogue view: model cards, bedroom/feature filters and the comparison table.
- * Everything is generated from js/data/houses.js.
+ * Data from the API: GET /houses (models with prices and features) and GET /packages.
  */
 
-import { houses, featureOptions, bedroomOptions } from '../data/houses.js';
+import { fetchHouses } from '../services/houses.js';
+import { fetchPackages } from '../services/packages.js';
 import {
   houseCard, packageCards, escapeHtml, formatPrice, formatSize, formatMetres, pluralize,
 } from '../components.js';
 
-export function initCatalogue({ outlet }) {
+export async function initCatalogue({ outlet }) {
+  const [houses, packages] = await Promise.all([fetchHouses(), fetchPackages()]);
+
+  // Filter options come from the data, so they never list a feature or bedroom
+  // count that no model has.
+  const featureOptions = [...new Set(houses.flatMap((house) => house.features))];
+  const bedroomOptions = [...new Set(houses.map((house) => house.bedrooms))].sort((a, b) => a - b);
+
   const form = outlet.querySelector('[data-filters]');
   const grid = outlet.querySelector('[data-house-grid]');
   const emptyState = outlet.querySelector('[data-empty-state]');
   const count = outlet.querySelector('[data-result-count]');
 
-  renderFilterOptions(outlet);
-  outlet.querySelector('[data-compare-table]').innerHTML = comparisonTable();
-  outlet.querySelector('[data-packages]').innerHTML = packageCards();
+  renderFilterOptions(outlet, bedroomOptions, featureOptions);
+  outlet.querySelector('[data-compare-table]').innerHTML = comparisonTable(houses, packages, featureOptions);
+  outlet.querySelector('[data-packages]').innerHTML = packageCards(packages);
 
   function applyFilters() {
     const { bedrooms, features } = readFilters(form);
@@ -26,7 +34,7 @@ export function initCatalogue({ outlet }) {
         features.every((feature) => house.features.includes(feature)),
     );
 
-    grid.innerHTML = matches.map(houseCard).join('');
+    grid.innerHTML = matches.map((house) => houseCard(house, packages)).join('');
     grid.hidden = matches.length === 0;
     emptyState.hidden = matches.length > 0;
     count.textContent = `Showing ${matches.length} of ${pluralize(houses.length, 'model')}`;
@@ -42,7 +50,7 @@ export function initCatalogue({ outlet }) {
   applyFilters();
 }
 
-function renderFilterOptions(outlet) {
+function renderFilterOptions(outlet, bedroomOptions, featureOptions) {
   const bedroomChoices = [{ value: '', label: 'All' }].concat(
     bedroomOptions.map((n) => ({ value: String(n), label: String(n) })),
   );
@@ -76,7 +84,7 @@ function readFilters(form) {
   };
 }
 
-function comparisonTable() {
+function comparisonTable(houses, packages, featureOptions) {
   const listed = (yes) =>
     yes
       ? '<span class="tick" aria-label="Listed">✓</span>'
@@ -87,10 +95,10 @@ function comparisonTable() {
     ['Living area', (h) => `${h.area} m²`],
     ['Bedrooms', (h) => h.bedrooms],
     ['Bathrooms', (h) => h.bathrooms],
-    ...houses[0].rooms.map((room) => [room, (h) => listed(h.rooms.includes(room))]),
+    ...(houses[0]?.rooms ?? []).map((room) => [room, (h) => listed(h.rooms.includes(room))]),
     ...featureOptions.map((feature) => [feature, (h) => listed(h.features.includes(feature))]),
-    ['ROH BAU', (h) => `<strong>${formatPrice(h.prices.rohBau)}</strong>`],
-    ['Turnkey', (h) => `<strong>${formatPrice(h.prices.turnkey)}</strong>`],
+    // One price row per package, e.g. "ROH BAU" and "Turnkey"
+    ...packages.map((pkg) => [pkg.name, (h) => (h.prices[pkg.key] !== undefined ? `<strong>${formatPrice(h.prices[pkg.key])}</strong>` : listed(false))]),
     ['Footprint', (h) => formatSize(h.dimensions.footprint)],
     ['Side room', (h) => (h.dimensions.sideRoom ? formatSize(h.dimensions.sideRoom) : listed(false))],
     ['Height', (h) => formatMetres(h.dimensions.height)],

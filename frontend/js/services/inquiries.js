@@ -1,32 +1,21 @@
 /*
- * Inquiry service – the only place the contact form talks to the backend.
- *
- * There is no backend yet, so submitInquiry() only SIMULATES a request:
- * it waits a moment and resolves. Nothing is sent or stored anywhere.
- *
- * Later phase (FlightPHP REST API): replace the simulated part with the
- * fetch call below. The contact page does not need to change.
+ * Inquiry service – the contact form, "My inquiries" and the admin's inquiry list.
  */
 
-// Demo settings. Set `fail` to true to see how the page handles an error.
-export const demoSettings = { delayMs: 800, fail: false };
+import { api } from './api.js';
 
 /**
- * @param {{ name: string, email: string, subject: string, message: string }} inquiry
- * @returns {Promise<object>} the saved inquiry (from the API later)
+ * POST /inquiries – sends the contact form.
+ * If the visitor is logged in, api.js sends the token and the backend links the inquiry to them.
+ * @param {{ name, email, subject, message, model_id? }} inquiry
  */
-export async function submitInquiry(inquiry) {
-  // --- Later phase: real request ---------------------------------------
-  // const response = await fetch(`${API_BASE_URL}/inquiries`, {
-  //   method: 'POST',
-  //   headers: { 'Content-Type': 'application/json' },
-  //   body: JSON.stringify(inquiry),
-  // });
-  // if (!response.ok) throw new Error(`Request failed (HTTP ${response.status})`);
-  // return response.json();
-  // ----------------------------------------------------------------------
+export const submitInquiry = (inquiry) => api.post('/inquiries', inquiry);
 
-  await new Promise((resolve) => setTimeout(resolve, demoSettings.delayMs));
-  if (demoSettings.fail) throw new Error('Simulated network error');
-  return { ...inquiry, simulated: true };
-}
+/** GET /inquiries/mine – the logged-in user's own inquiries, newest first. */
+export const fetchMyInquiries = () => api.get('/inquiries/mine');
+
+// ---------- Admin ----------
+
+export const fetchInquiries = () => api.get('/inquiries');
+export const updateInquiry = (id, data) => api.patch(`/inquiries/${id}`, data);
+export const deleteInquiry = (id) => api.delete(`/inquiries/${id}`);

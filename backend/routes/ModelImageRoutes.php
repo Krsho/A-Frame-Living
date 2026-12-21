@@ -13,12 +13,12 @@ class ModelImageRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /houses/@modelId:[0-9]+/images', [self::class, 'getForModel']);
-        Flight::route('POST /houses/@modelId:[0-9]+/images', [self::class, 'create']);
-        Flight::route('GET /images/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('PUT /images/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /images/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /images/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /houses/@modelId:[0-9]+/images', [self::class, 'getForModel']);
+        self::route('POST /houses/@modelId:[0-9]+/images', [self::class, 'create'], self::ADMIN);
+        self::route('GET /images/@id:[0-9]+', [self::class, 'getOne']);
+        self::route('PUT /images/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /images/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /images/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): ModelImageService

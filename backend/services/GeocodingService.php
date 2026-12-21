@@ -62,6 +62,9 @@ class GeocodingService
             CURLOPT_TIMEOUT        => (int) $this->settings['timeout'],
             CURLOPT_USERAGENT      => $this->settings['user_agent'],
             CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+            // Check the HTTPS certificate with the list of trusted certificates of the operating
+            // system. PHP on Windows has no list of its own, so every request would fail without this.
+            CURLOPT_SSL_OPTIONS    => CURLSSLOPT_NATIVE_CA,
         ]);
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);

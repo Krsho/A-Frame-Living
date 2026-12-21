@@ -14,7 +14,11 @@ foreach (glob(__DIR__ . '/../../backend/dao/*Dao.php') as $file) {
     require_once $file;
 }
 
-const TEST_DB = 'aframe_living_test';
+// TEST_DB_NAME lets two test programs run at the same time, each with its own database.
+define('TEST_DB', getenv('TEST_DB_NAME') ?: 'aframe_living_test');
+if (!str_starts_with(TEST_DB, 'aframe_living_test')) {
+    exit("TEST_DB_NAME must start with aframe_living_test (the tests delete and rebuild this database).\n");
+}
 
 // ---------------------------------------------------------------------
 // Tiny test helpers (same output style as the browser tests)
@@ -79,6 +83,8 @@ $locations = new LocationDao();
 $projects = new ProjectDao();
 $inquiries = new InquiryDao();
 $faqs = new FaqDao();
+$packageItems = new PackageItemDao();
+$company = new CompanyInfoDao();
 
 // ---------------------------------------------------------------------
 // 2. Sample data
@@ -88,7 +94,7 @@ $expectedCounts = [
     'users' => [$users, 4], 'house_models' => [$models, 4], 'packages' => [$packages, 2],
     'model_prices' => [$prices, 8], 'features' => [$features, 6], 'model_features' => [$modelFeatures, 16],
     'model_images' => [$images, 43], 'locations' => [$locations, 14], 'projects' => [$projects, 14],
-    'inquiries' => [$inquiries, 5], 'faqs' => [$faqs, 16],
+    'inquiries' => [$inquiries, 5], 'faqs' => [$faqs, 16], 'package_items' => [$packageItems, 12], 'company_info' => [$company, 1],
 ];
 foreach ($expectedCounts as $table => [$dao, $expected]) {
     check("sample data: {$table} has {$expected} rows", $dao->count() === $expected, 'rows=' . $dao->count());
@@ -267,6 +273,33 @@ check('faqs: delete', $faqs->delete((int) $faq['id']) && $faqs->getById((int) $f
 check('features: getByName', $features->getByName('Fireplace') !== null && $features->getByName('Pool') === null);
 check('model_prices: getForPackage (ROH BAU is used by 4 models)', count($prices->getForPackage(1)) === 4);
 check('projects: getForLocation', count($projects->getForLocation(1)) === 1 && $projects->getForLocation(999) === []);
+
+// ---------------------------------------------------------------------
+// 7. Added in Milestone 4: package_items, company_info, inquiry status filter
+// ---------------------------------------------------------------------
+
+$turnkeyItems = $packageItems->getForPackage(2);
+check('package_items: getForPackage in display order', count($turnkeyItems) === 6 && $turnkeyItems[0]['item'] === 'Structure, roof, windows and outside doors');
+check('package_items: Turnkey includes the kitchen, ROH BAU does not',
+    (int) $packageItems->getByPackageAndItem(2, 'Kitchen')['is_included'] === 1 && (int) $packageItems->getByPackageAndItem(1, 'Kitchen')['is_included'] === 0);
+$newItem = $packageItems->add(['package_id' => 1, 'item' => 'Terrace', 'is_included' => 0, 'sort_order' => 7]);
+check('package_items: add and update', $packageItems->update((int) $newItem['id'], ['is_included' => 1])['is_included'] === 1);
+checkThrows('package_items: the same item twice in one package is rejected (unique key)', PDOException::class,
+    fn () => $packageItems->add(['package_id' => 1, 'item' => 'Terrace']), '23000');
+check('package_items: delete', $packageItems->delete((int) $newItem['id']));
+$tempPackage = $packages->add(['code' => 'temp_pkg', 'name' => 'Temp']);
+$packageItems->add(['package_id' => (int) $tempPackage['id'], 'item' => 'Something']);
+$packages->delete((int) $tempPackage['id']);
+check('package_items: deleted with their package (CASCADE)', $packageItems->getForPackage((int) $tempPackage['id']) === []);
+
+check('company_info: one row with the contact details', ($company->get()['email'] ?? '') === 'info@aframe-living.example');
+check('company_info: change', $company->change(['hours_saturday' => null])['hours_saturday'] === null);
+checkThrows('company_info: a second row is rejected (CHECK id = 1)', PDOException::class,
+    fn () => $company->add(['name' => 'Copy', 'email' => 'x@y.z', 'phone' => '1', 'city' => 'X', 'country' => 'Y']));
+
+$newOnly = $inquiries->getAllWithModel('new');
+check('inquiries: getAllWithModel filters by status and keeps the model name',
+    count($newOnly) > 0 && array_unique(array_column($newOnly, 'status')) === ['new'] && array_key_exists('model_name', $newOnly[0]));
 
 // ---------------------------------------------------------------------
 

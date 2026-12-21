@@ -1,4 +1,4 @@
-<!-- Register view (static, Milestone 1). Accounts are created by the backend later. Handled by js/views/auth.js -->
+<!-- Register view: creates a customer account with POST /auth/register and logs in. Handled by js/views/auth.js -->
 
 <section class="section">
   <div class="container auth-layout">
@@ -17,6 +17,7 @@
 
       <form class="form" data-register-form novalidate aria-label="Register">
         <div class="notice notice--error" data-form-summary role="alert" hidden></div>
+        <div class="notice notice--error" data-form-status role="alert" hidden></div>
 
         <div class="form__row">
           <div class="form-field">
@@ -52,7 +53,7 @@
             <label class="form-field__label" for="register-password">Password</label>
             <input class="input" id="register-password" name="password" type="password" autocomplete="new-password"
               required aria-describedby="register-password-hint register-password-error">
-            <p class="form-field__hint" id="register-password-hint">At least 8 characters, including a number.</p>
+            <p class="form-field__hint" id="register-password-hint">At least 8 characters, including a letter and a number.</p>
             <p class="field-error" id="register-password-error"></p>
           </div>
           <div class="form-field">
@@ -71,16 +72,9 @@
           <p class="field-error" id="register-terms-error"></p>
         </div>
 
-        <button class="btn btn--primary auth-card__submit" type="submit">Create account</button>
+        <button class="btn btn--primary auth-card__submit" type="submit" data-submit>Create account</button>
       </form>
 
-      <div class="notice notice--success" data-auth-result tabindex="-1" hidden>
-        <p class="notice__title">Thanks, <span data-result-name></span>! Demo only – no account was created.</p>
-        <p>Registration will save accounts once the backend is connected in a later phase.</p>
-        <p class="btn-row">
-          <a class="btn btn--outline btn--sm" href="#/profile">Preview the customer profile</a>
-        </p>
-      </div>
 
       <p class="auth-card__switch">Already have an account? <a href="#/login">Log in</a></p>
     </div>

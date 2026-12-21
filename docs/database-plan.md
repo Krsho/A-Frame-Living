@@ -1,13 +1,13 @@
 # Database Design
 
-> **Status:** Implemented in Milestone 2. Planned in Milestone 1; the tables below now exist in [`backend/database/aframe_living.sql`](../backend/database/aframe_living.sql) (schema + sample data). They are accessed only through the DAO classes in `backend/dao/`. Milestone 3 added the `faqs` table and the REST API on top (services and routes).
+> **Status:** Implemented in Milestone 2. Planned in Milestone 1; the tables below now exist in [`backend/database/aframe_living.sql`](../backend/database/aframe_living.sql) (schema + sample data). They are accessed only through the DAO classes in `backend/dao/`. Milestone 3 added the `faqs` table and the REST API on top (services and routes); Milestone 4 added `package_items`, `company_info`, login and the connected frontend.
 
 The A-Frame Living database (MySQL, accessed from PHP through PDO) stores:
 - the house models and their prices, photos and features;
 - the completed projects and their locations;
 - customer inquiries;
 - user accounts for the two roles;
-- the FAQ.
+- the FAQ, what each package includes and the company contact details.
 
 ## Entities at a Glance
 
@@ -24,8 +24,10 @@ The A-Frame Living database (MySQL, accessed from PHP through PDO) stores:
 | 9 | `projects` | Completed builds: which model was built at which location |
 | 10 | `inquiries` | Messages sent through the contact form |
 | 11 | `faqs` | Questions and answers for the FAQ page (added in Milestone 3) |
+| 12 | `package_items` | What a package does or does not include, e.g. "Kitchen" (added in Milestone 4) |
+| 13 | `company_info` | The company contact details – exactly one row (added in Milestone 4) |
 
-The **main entities** with their own CRUD screens are `users`, `house_models`, `packages`, `features`, `locations`, `projects`, `inquiries` and `faqs`. `model_prices`, `model_features` and `model_images` belong to a house model and are managed on its admin screen.
+The **main entities** with their own CRUD screens are `users`, `house_models`, `packages`, `features`, `locations`, `projects`, `inquiries`, `faqs` and `company_info`. `model_prices`, `model_features` and `model_images` belong to a house model, and `package_items` to a package; they are managed from the screen of their parent.
 
 ## Entity-Relationship Diagram
 
@@ -38,6 +40,7 @@ erDiagram
     HOUSE_MODELS ||--o{ MODEL_FEATURES : "has"
     FEATURES ||--o{ MODEL_FEATURES : "belongs to"
     HOUSE_MODELS ||--o{ MODEL_IMAGES : "is shown in"
+    PACKAGES ||--o{ PACKAGE_ITEMS : "includes"
     HOUSE_MODELS ||--o{ PROJECTS : "is built as"
     LOCATIONS ||--o{ PROJECTS : "hosts"
 
@@ -143,9 +146,29 @@ erDiagram
         varchar link_url "nullable, e.g. #/contact"
         int sort_order "order inside the category"
     }
+
+    PACKAGE_ITEMS {
+        int id PK
+        int package_id FK
+        varchar item "e.g. Kitchen; unique per package"
+        boolean is_included "1 = done by us, 0 = left to the customer"
+        int sort_order
+    }
+
+    COMPANY_INFO {
+        int id PK "always 1 (CHECK)"
+        varchar name
+        varchar email
+        varchar phone
+        varchar city
+        varchar country
+        varchar hours_weekdays "nullable = closed"
+        varchar hours_saturday "nullable = closed"
+        datetime updated_at
+    }
 ```
 
-GitHub and VS Code's Markdown preview draw this as a diagram. `PK` = primary key, `FK` = foreign key, `UK` = unique. `faqs` has no relationships: it is standalone site content.
+GitHub and VS Code's Markdown preview draw this as a diagram. `PK` = primary key, `FK` = foreign key, `UK` = unique. `faqs` and `company_info` have no relationships: they are standalone site content.
 
 ## Relationships
 
@@ -158,6 +181,7 @@ GitHub and VS Code's Markdown preview draw this as a diagram. `PK` = primary key
 | `house_models` → `model_images` | one-to-many | A model has many photos; `sort_order = 0` is the main photo. Deleting a model deletes its photos (`ON DELETE CASCADE`). |
 | `house_models` → `projects` | one-to-many | A model has been built at many places (Norway: 11 projects). A model with projects cannot be deleted (`ON DELETE RESTRICT`); it can be set to `is_active = 0` instead. |
 | `locations` → `projects` | one-to-many | A location can host several projects over time. |
+| `packages` → `package_items` | one-to-many | A package lists what it includes. Deleting a package deletes its items (`ON DELETE CASCADE`); the same item cannot be listed twice in one package (unique `package_id + item`). |
 
 ## Implementation Notes (Milestone 2)
 
@@ -199,7 +223,7 @@ GitHub and VS Code's Markdown preview draw this as a diagram. `PK` = primary key
 
 ## Roles and Permissions
 
-The application has two roles, plus visitors who are not logged in. Authentication and authorization will use JWT (backend phase).
+The application has two roles, plus visitors who are not logged in. Users log in with e-mail and password and receive a JWT; the backend checks it on every protected request.
 
 | Entity | Guest (not logged in) | Customer | Admin |
 |---|---|---|---|
@@ -211,12 +235,18 @@ The application has two roles, plus visitors who are not logged in. Authenticati
 | `projects` | Read | Read | Full CRUD |
 | `inquiries` | Create | Create; read own | Read all, update status, delete |
 | `faqs` | Read | Read | Full CRUD |
+| `package_items` | Read | Read | Full CRUD |
+| `company_info` | Read | Read | Change (no add/delete: one row) |
 
-These rules are enforced from Milestone 4 (JWT middleware). In Milestone 3 all endpoints are still open.
+**How it is enforced (Milestone 4):** every route has an access level in its route class (`BaseRoutes::route()`), which adds the middleware:
+- `AuthMiddleware` checks the JWT → `401`;
+- `RoleMiddleware(['admin'])` checks the role → `403`.
+
+A logged-in user's inquiry gets their `user_id` from the token, never from the request body. A hidden model (`is_active = 0`) is "not found" for everyone except the admin.
 
 ## External API: OpenStreetMap Nominatim
 
-- **Feature:** an interactive map with a pin for every completed project, shown at the top of the **Locations** page. Today a placeholder panel marks where it will appear.
+- **Feature:** an interactive map with a pin for every completed project, at the top of the **Locations** page (`frontend/js/map.js`, built in Milestone 4).
 - **How:**
   1. When an admin adds or edits a location, the PHP backend asks Nominatim (`https://nominatim.openstreetmap.org/search`) for the coordinates of "city, country".
   2. The result is saved in `locations.latitude` / `longitude` / `geocoded_at`, so Nominatim isn't called on every page view.
@@ -233,28 +263,25 @@ These rules are enforced from Milestone 4 (JWT middleware). In Milestone 3 all e
   - `LocationService`, which geocodes when a location is saved or its city/country changes;
   - the endpoints `GET /geocode`, `POST /locations/{id}/geocode` and `POST /locations/geocode-missing`.
 
-  The map on the Locations page follows in Milestone 4.
+  In Milestone 4 these became admin-only, and the dashboard got "Look up" buttons for them.
 
-## Where Today's Static Data Will Live
+## Implementation Notes (Milestone 4)
 
-The frontend still reads from static files; the same data is now also in the database. In Milestone 4 each file is replaced by calls to the REST API:
+- **No hard-coded data in the frontend.** The static files of Milestones 1–3 (`frontend/js/data/`) were deleted. Every page loads its data from the REST API:
 
-| Static file (today) | Table(s) |
-|---|---|
-| `frontend/js/data/houses.js` | `house_models`, `model_prices`, `model_features` + `features`, `model_images` |
-| `frontend/js/data/packages.js` | `packages` (the "who does what" list can become a column or a small extra table later) |
-| `frontend/js/data/locations.js` | `locations`, `projects` |
-| Contact form (`frontend/js/services/inquiries.js`) | `inquiries` |
-| `frontend/js/data/demo.js` (example users and inquiries for the static Profile/Admin preview) | `users`, `inquiries` |
-| `frontend/js/data/faq.js` | `faqs` (since Milestone 3) |
-| `frontend/js/data/company.js` | Static site content (company name, address, phone). TODO: decide in Milestone 4 whether it also becomes a table, because the brief asks that no hard-coded data is left in the final frontend. |
-
-Logs are files (`backend/logs/info.log`, `backend/logs/error.log`), not a table.
+  | Data | Table(s) | Endpoint |
+  |---|---|---|
+  | Models, prices, features, photos | `house_models`, `model_prices`, `model_features` + `features`, `model_images` | `GET /houses`, `GET /houses/{slug}` |
+  | Packages and "who does what" | `packages`, `package_items` | `GET /packages` |
+  | Completed projects and the map | `projects`, `locations` | `GET /projects` |
+  | FAQ | `faqs` | `GET /faqs` |
+  | Contact details | `company_info` | `GET /company` |
+  | Contact form | `inquiries` | `POST /inquiries` |
+  | My account | `users`, `inquiries` | `GET/PATCH /users/me`, `GET /inquiries/mine` |
+- **New tables:** `package_items` (replaces the hard-coded "who does what" list) and `company_info` (replaces the hard-coded contact details).
+- **Fix:** `InquiryDao::getAllWithModel()` takes an optional status, so the filtered list (`?status=new`) also includes the model name.
+- Logs are files (`backend/logs/info.log`, `backend/logs/error.log`), not a table.
 
 ## REST Endpoints
 
-Built in Milestone 3. Every endpoint is documented in Swagger (`/docs/` on the backend), and the README has a summary. Planned for Milestone 4:
-- `POST /auth/register` and `POST /auth/login` (JWT);
-- `GET`/`PUT /users/me`;
-- `GET /inquiries/mine`, which will replace `GET /users/{id}/inquiries` for customers;
-- the role checks from the table above.
+Every endpoint is documented in Swagger (`/docs/` on the backend), with its access level (lock icon, "Admin only"). The README has a summary.

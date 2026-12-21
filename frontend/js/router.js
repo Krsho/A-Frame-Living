@@ -14,6 +14,13 @@
  * ":slug" is a parameter; its value is passed to init() as ctx.params.slug.
  * init() may return { title } to override the page title, or
  * { notFound: true } to show the "page not found" view instead.
+ * init() may be async (load data from the API first); the router waits for it.
+ *
+ * beforeEnter(route) (from app.js) is asked before a page opens. It can return
+ * { redirect: '#/login?next=…' } (not logged in) or { forbidden: true } (wrong role).
+ *
+ * When a page is completely shown (data loaded), <main> gets data-ready="true".
+ * The browser tests wait for this before they check the page.
  */
 
 const fragmentCache = new Map();
@@ -55,14 +62,16 @@ function matchRoute(routes, segments) {
   return null;
 }
 
-export function startRouter({ outlet, routes, notFound, siteName, onNavigate }) {
+export function startRouter({ outlet, routes, notFound, forbidden, siteName, onNavigate, beforeEnter }) {
   let latestNavigation = 0;
   let isFirstRender = true;
 
   async function showView(route, context) {
     const html = await loadFragment(route.view);
     outlet.innerHTML = html;
-    return route.init ? (route.init(context) ?? {}) : {};
+    // "await" waits for async init functions (API data); "?? {}" covers init functions that return nothing.
+    const result = route.init ? await route.init(context) : undefined;
+    return result ?? {};
   }
 
   async function render() {
@@ -70,10 +79,19 @@ export function startRouter({ outlet, routes, notFound, siteName, onNavigate }) 
     if (location.hash && !location.hash.startsWith('#/')) return;
 
     const navigationId = ++latestNavigation;
+    outlet.dataset.ready = 'false';
     const { segments, path, query } = parseHash(location.hash);
     const match = matchRoute(routes, segments);
     let route = match ? match.route : notFound;
     const context = { outlet, params: match ? match.params : {}, query };
+
+    // Login and role check for protected pages (Profile, Admin).
+    const guard = beforeEnter?.(route, { path, query }) ?? {};
+    if (guard.redirect) {
+      location.hash = guard.redirect; // starts a new render()
+      return;
+    }
+    if (guard.forbidden) route = forbidden;
 
     let result;
     try {
@@ -81,18 +99,26 @@ export function startRouter({ outlet, routes, notFound, siteName, onNavigate }) 
       // If the user clicked another link while this view was loading, stop.
       if (navigationId !== latestNavigation) return;
       result = await showView(route, context);
+      // The user clicked another link while this page loaded its data: drop this one.
+      if (navigationId !== latestNavigation) return;
       if (result.notFound) {
         route = notFound;
         result = await showView(route, context);
       }
     } catch (error) {
-      console.error(error);
+      if (navigationId !== latestNavigation) return;
+      console.warn('Page could not be loaded:', error);
+      // error.status comes from ApiError (js/services/api.js); 0 = the API did not answer.
+      const reason = error.status === 0
+        ? 'The server cannot be reached right now. Please try again in a moment.'
+        : 'This page could not be loaded. Please try again in a moment.';
       outlet.innerHTML = `
         <section class="container section message-page">
           <h1>Something went wrong</h1>
-          <p>This page could not be loaded. Make sure the site is opened through a local web server.</p>
+          <p data-error-message></p>
           <a class="btn btn--primary" href="#/">Back to home</a>
         </section>`;
+      outlet.querySelector('[data-error-message]').textContent = reason;
       result = { title: 'Error' };
     }
 
@@ -117,8 +143,12 @@ export function startRouter({ outlet, routes, notFound, siteName, onNavigate }) 
       }
     }
     isFirstRender = false;
+    outlet.dataset.ready = 'true';
   }
 
   window.addEventListener('hashchange', render);
   render();
+
+  // Shows the current page again, e.g. after logging out on a protected page.
+  return { refresh: render };
 }

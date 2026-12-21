@@ -37,31 +37,32 @@ A-Frame Living is a web application for a company that builds A-frame houses in 
 ## Architecture
 
 - **Single-page application (SPA):** `frontend/index.html` loads once. The hash router (`frontend/js/router.js`) maps URLs like `#/houses/norway` to a route. It loads the HTML fragment from `frontend/views/`, inserts it into `<main>`, and calls the route's `init()` function. There are no full page reloads.
-- **REST API backend (in progress):** The backend returns JSON only. It never renders HTML pages for the frontend.
-- **Strict separation:** Frontend code never touches the database or PHP directly. All communication goes through HTTP requests (`fetch`) to the API, inside `frontend/js/services/`.
+- **REST API backend:** The backend returns JSON only. It never renders HTML pages for the frontend.
+- **Strict separation (frontend MVC):** Frontend code never touches the database or PHP directly. Views call functions in `frontend/js/services/`; only `services/api.js` calls `fetch`. No content data is hard-coded in the frontend: everything comes from the API.
 
 ### Frontend
 
 | Path | Responsibility |
 |---|---|
 | `frontend/index.html` | The single page: header and navigation (`data-nav` attributes), `<main id="app">`, footer |
-| `frontend/js/app.js` | Route table, mobile menu, active nav link |
-| `frontend/js/router.js` | Hash router. Supports `:params`, `?query`, `?section=<id>` (scrolls to an element) and `{ notFound: true }` / `{ title }` returned from `init()` |
-| `frontend/js/components.js` | Reusable HTML builders: `houseCard`, `priceBlock`, `packageCards`, `featureChips`, `statusBadge`, `image` (with placeholder fallback), `escapeHtml`, formatters |
-| `frontend/js/validation.js` | Form rules (`required`, `email`, `minLength`, `maxLength`, `pattern`, `matches`) and `attachValidation()` |
+| `frontend/js/config.js` | `API_BASE_URL` – the only place the API address is written (`window.APP_CONFIG` can override it; the browser tests do) |
+| `frontend/js/app.js` | Route table with access rules (`access: 'user' \| 'admin'`), header account buttons (change on log in/out), footer model links from the API |
+| `frontend/js/router.js` | Hash router. Supports `:params`, `?query`, `?section=<id>` (scrolls to an element), async `init()` (waits for API data), `{ notFound: true }` / `{ title }` returned from `init()`, `beforeEnter` guard (redirect to login / `forbidden` view). Sets `<main data-ready="true">` when a page is complete (the browser tests wait for it) |
+| `frontend/js/components.js` | Reusable HTML builders: `houseCard(house, packages)`, `priceBlock`, `packageCards(packages, house)`, `featureChips`, `statusBadge`, `image` (with placeholder fallback), `escapeHtml`, formatters |
+| `frontend/js/validation.js` | Form rules (`required`, `email`, `minLength`, `maxLength`, `pattern`, `matches`), `attachValidation()` and `showServerErrors()` (the API's `details` under the fields) |
 | `frontend/js/lightbox.js` | Full-screen photo viewer (`<dialog>`) |
-| `frontend/js/data/` | **Single source of truth** for content: `houses.js`, `packages.js`, `locations.js`, `faq.js`, `company.js` (later replaced by API calls). `demo.js` holds **example** users and inquiries for the static Profile/Admin preview only |
-| `frontend/js/services/` | API layer. `inquiries.js` simulates `POST /inquiries` until the backend exists |
+| `frontend/js/map.js` | The map on the Locations page: loads Leaflet from cdnjs (with SRI `integrity`) and draws a pin per place |
+| `frontend/js/services/` | API layer. `api.js` (`apiRequest`, `ApiError`; adds the JWT, handles 401), `session.js` (token + user in localStorage), `auth.js`, and one file per entity (`houses.js` with the `toHouse()` adapter, `packages.js`, `projects.js`, `inquiries.js`, `users.js`, `content.js` for FAQ/features/company) |
 | `frontend/js/views/` | One script per page, exporting `init<Page>({ outlet, params, query })` |
 | `frontend/views/` | One HTML fragment per page |
 | `frontend/css/` | `base.css` (tokens, reset), `components.css` (shared UI), `views.css` (page-specific) |
 | `frontend/assets/images/` | Photos, one folder per model (see its README) |
 
-**Adding a page:** create `views/<name>.html` and `js/views/<name>.js` with an `init` function, then register the route in `app.js`. Add a test suite or checks in `tests/e2e/`.
+**Adding a page:** create `views/<name>.html` and `js/views/<name>.js` with an (async) `init` function that loads its data through a service, then register the route in `app.js` (with `access` if it needs a login). Add a test suite or checks in `tests/e2e/`.
 
 ### Backend layers
 
-Built so far: `config/`, `dao/` (Milestone 2), `services/`, `routes/`, OpenAPI docs and the external API (Milestone 3). Middleware (JWT, roles, request logging) comes in Milestone 4. `backend/index.php` is the single entry point (loads classes, registers services with `Flight::register()`, maps the error handler, registers routes). Requests flow in one direction:
+All layers are built (Milestones 2–4). `backend/index.php` is the single entry point: it loads the classes, registers the services with `Flight::register()`, registers the global middleware (CORS, request log, error handler) and the routes. Requests flow in one direction:
 
 ```
 HTTP request → middleware → routes → services → dao → MySQL
@@ -69,14 +70,14 @@ HTTP request → middleware → routes → services → dao → MySQL
 
 | Folder               | Responsibility                                                                 |
 |----------------------|--------------------------------------------------------------------------------|
-| `backend/middleware` | Runs before routes, for example authentication and request checks (Milestone 4). |
-| `backend/routes`     | One `<Entity>Routes` class per entity, extending `BaseRoutes`. `register()` maps URLs to static methods; each method reads the request, calls ONE service method and sends JSON (`self::send()`). No SQL and no business rules here. The `#[OA\...]` attributes above each method are its OpenAPI documentation; keep them in sync with the code. |
-| `backend/services`   | One `<Entity>Service` per entity, extending `BaseService`. Validation (`Validator`) and business rules (`checkRules()`, `beforeDelete()`). The only layer that calls DAOs. Throws `HttpException` subclasses on errors. `GeocodingService` is the external API (Nominatim). |
+| `backend/middleware` | `AuthMiddleware` (JWT → `Flight::get('user')`, 401; optional mode), `RoleMiddleware` (403), `RequestLoggerMiddleware` (every request → info.log, via the events `flight.request.received` / `flight.response.sent`), `ErrorHandlerMiddleware` (`Flight::map('error')`: every exception → JSON; 401/403/500 → error.log), `CorsMiddleware` (allowed origins from config, answers OPTIONS pre-flights). |
+| `backend/routes`     | One `<Entity>Routes` class per entity, extending `BaseRoutes`. `register()` maps URLs to static methods with `self::route('METHOD /path', [self::class, 'method'], self::ADMIN)`; the access level (`PUBLIC`, `OPTIONAL`, `USER`, `ADMIN`) adds the auth/role middleware. Each method reads the request, calls ONE service method and sends JSON (`self::send()`). No SQL and no business rules here. The `#[OA\...]` attributes above each method are its OpenAPI documentation; keep them in sync with the code (security/401/403 are added automatically by `DocsRoutes` from the access levels). |
+| `backend/services`   | One `<Entity>Service` per entity, extending `BaseService`. Validation (`Validator`) and business rules (`checkRules()`, `beforeDelete()`). The only layer that calls DAOs. Throws `HttpException` subclasses on errors. `AuthService` (register, login, `userFromToken()`), `GeocodingService` (the external API, Nominatim), `CompanyService` (one row, no create/delete). |
 | `backend/dao`        | Data Access Objects. The **only** place SQL runs, always through PDO. `BaseDao.php` has the reusable CRUD methods; one `<Entity>Dao.php` per table. |
-| `backend/exceptions` | `HttpExceptions.php`: `ValidationException` (400), `NotFoundException` (404), `ConflictException` (409), `ExternalServiceException` (503). |
-| `backend/utils`      | `Logger` (info.log / error.log) and `ErrorHandler` (every error → JSON; unexpected errors → 500 + error.log). |
+| `backend/exceptions` | `HttpExceptions.php`: `ValidationException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `ConflictException` (409, optional field name for `details`), `ExternalServiceException` (503). |
+| `backend/utils`      | `Logger` (info.log / error.log) and `Jwt` (HS256 encode/decode with `hash_hmac`; rejects other algorithms, wrong signatures and expired tokens). No JWT library is installed. |
 | `backend/docs`       | Swagger UI page (`index.html`) and shared OpenAPI definitions (`OpenApiDefinitions.php`: schemas, common responses). swagger-php needs **one class per `#[OA\Schema]`**. `GET /openapi.json` (`routes/DocsRoutes.php`) generates the document. |
-| `backend/config`     | Configuration. `config.php` is git-ignored; `config.example.php` is the committed template. `AppConfig.php` reads it (`AppConfig::get('nominatim')`); `Database.php` creates the single PDO connection. **Windows file names are case-insensitive:** never create a file whose name differs from an existing one only by case (e.g. `Config.php` next to `config.php`). |
+| `backend/config`     | Configuration. `config.php` is git-ignored; `config.example.php` is the committed template. Sections: `db`, `jwt` (secret ≥ 32 chars, never the placeholder), `cors`, `nominatim`. `AppConfig.php` reads it (`AppConfig::get('nominatim')`); `Database.php` creates the single PDO connection. **Windows file names are case-insensitive:** never create a file whose name differs from an existing one only by case (e.g. `Config.php` next to `config.php`). |
 | `backend/database`   | `aframe_living.sql`: schema + sample data. Re-import to reset the database.    |
 | `backend/logs`       | Runtime logs. Contents are git-ignored.                                        |
 | `backend/vendor`     | Composer packages (`flightphp/core`, `zircote/swagger-php`). Git-ignored; `composer.json` and `composer.lock` are committed. |
@@ -85,15 +86,17 @@ Run the backend locally with `php -S localhost:8080 -t backend backend/index.php
 
 **Adding a table:** add it to `backend/database/aframe_living.sql` and `docs/database-plan.md` (including the ERD). Then create a DAO that extends `BaseDao` and lists its writable columns, and add checks to `tests/dao/run-dao-tests.php`.
 
-**Adding an endpoint / entity API:** create `<Entity>Service` (validation + rules) and `<Entity>Routes` (with `#[OA\...]` documentation), register the service in `index.php` with `Flight::register()` and call `<Entity>Routes::register()` there. Add checks to `tests/api/run-api-tests.php`.
+**Adding an endpoint / entity API:** create `<Entity>Service` (validation + rules) and `<Entity>Routes` (with `#[OA\...]` documentation and an access level per route), register the service in `index.php` with `Flight::register()` and call `<Entity>Routes::register()` there. Add a service file in `frontend/js/services/` and a section in the admin dashboard (`js/views/admin.js`). Add checks to `tests/api/run-api-tests.php` (use `asAdmin()`, `asCustomer()`, `asGuest()`).
+
+**Restricting an endpoint:** change its access level in `register()`, e.g. `self::PUBLIC` → `self::ADMIN`. The middleware and the Swagger lock follow automatically.
 
 ### Tests
 
 | Folder       | Responsibility                                                                 |
 |--------------|--------------------------------------------------------------------------------|
-| `tests/e2e`  | Browser tests (Node + headless Edge/Chrome, no npm packages). Run `node tests/e2e/run-all.mjs` after every change and keep all suites passing; add a suite or checks for new features. See `tests/e2e/README.md`. |
+| `tests/e2e`  | Browser tests (Node + headless Edge/Chrome, no npm packages) against the real backend on the test database (`reset-test-db.php`, backend on port 8124, fake Nominatim on 8125). Run `node tests/e2e/run-all.mjs` after every change and keep all suites passing; add a suite or checks for new features. Use `b.loginAs()` and `b.waitForNavigation()` from `cdp.mjs`. See `tests/e2e/README.md`. |
 | `tests/dao`  | Database tests (PHP). `php tests/dao/run-dao-tests.php` rebuilds the separate database `aframe_living_test` from the `.sql` file and tests every DAO. Never point tests at the real `aframe_living` database. |
-| `tests/api`  | REST API tests (PHP, real HTTP). `php tests/api/run-api-tests.php` rebuilds `aframe_living_test` and starts the backend on ports 8091–8094 with `test-bootstrap.php` (test database, fake Nominatim, logs in `tests/api/logs/`). Never call the real Nominatim from tests. Run it after every backend change. |
+| `tests/api`  | REST API tests (PHP, real HTTP). `php tests/api/run-api-tests.php` rebuilds `aframe_living_test` and starts the backend on ports 8091–8094 with `test-bootstrap.php` (test database, fake Nominatim, test JWT secret, logs in `tests/api/logs/`). Never call the real Nominatim from tests. Run it after every backend change. |
 
 ## Database
 
@@ -121,7 +124,7 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
 - Use clear, descriptive names. Keep functions small and focused.
 - Comment code where the reason isn't obvious. The developer is learning.
 - Never commit secrets. Credentials belong only in `backend/config/config.php`, which is git-ignored.
-- Don't duplicate content: pages read from `frontend/js/data/` instead of repeating prices, specs or locations.
+- Don't duplicate content: prices, specs, locations and other data live only in the database; pages load them from the API instead of repeating them.
 
 ### PHP / Backend
 - Always use **PDO prepared statements** with bound parameters. Never build SQL by concatenating user input.
@@ -129,10 +132,10 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
 - Every DAO extends `BaseDao`. Link tables with a composite key (`model_prices`, `model_features`) use their own methods instead of `getById`/`update`/`delete`.
 - `UserDao` never returns `password_hash`, except `getByEmailWithPassword()`, which is for login only.
 - Keep the connection settings in `Database.php`, including MySQL strict mode. Don't open PDO connections anywhere else.
-- Return JSON with appropriate HTTP status codes: 200, 201 (created), 400 (invalid data, with `details` per field), 401/403 (Milestone 4), 404, 409 (duplicate or still in use), 503 (external API down), 500.
+- Return JSON with appropriate HTTP status codes: 200, 201 (created), 400 (invalid data, with `details` per field), 401 (not logged in / bad token), 403 (role not allowed), 404, 409 (duplicate or still in use), 503 (external API down), 500.
 - Validate all input in the service layer with `Validator`. Unknown fields are rejected (400). PUT needs all required fields, PATCH only the sent ones.
 - Routes don't catch exceptions: services throw `HttpException` subclasses, and `ErrorHandler` turns them into JSON. Never send stack traces, SQL or file paths to the client.
-- External API calls need a timeout, must log failures to `error.log` and calls to `info.log`, and must never break the request that triggered them (save without the external data instead).
+- External API calls need a timeout, keep the HTTPS certificate check on (`CURLSSLOPT_NATIVE_CA`, never switch verification off), must log failures to `error.log` and calls to `info.log`, and must never break the request that triggered them (save without the external data instead).
 - Hash passwords with `password_hash()` and check them with `password_verify()`.
 - Don't show raw database errors to the client. Log them to `backend/logs/` instead.
 
@@ -140,13 +143,15 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
 - Vanilla JavaScript only (ES6+ modules). Use `fetch` for API calls, only inside `frontend/js/services/`.
 - Use `const`/`let`, never `var`.
 - Use `textContent` (or `escapeHtml()` in templates) for user-supplied or API data to prevent XSS.
-- Keep the API base URL in one place so it is easy to change.
+- Keep the API base URL in one place (`frontend/js/config.js`) so it is easy to change.
+- Never send the password hash or the JWT secret to the browser. The browser may read the token payload (it is not encrypted), so never put secrets into it.
+- Access rules are enforced by the backend. Hiding a page or button in the frontend is only for convenience, never the protection.
 - Attach event listeners to elements inside the current view, not to `<main>` (which stays between pages).
 - File names in image paths are case-sensitive on most servers. Write them exactly as on disk.
 
 ### CSS
 - Keep styles in `frontend/css/`. Avoid inline styles. Use the tokens in `base.css`.
-- Mobile first. Breakpoints at about 640 px and 960 px. Check that no page scrolls sideways at 390 px.
+- Mobile first. Breakpoints at about 640 px and 960 px (the header switches to the menu button below 1080 px). Check that no page scrolls sideways at 390 px.
 - Keep visible focus styles and labels on every form field.
 
 ## Current Status
@@ -173,10 +178,13 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
     - the external API (Nominatim) with `GeocodingService` and three endpoints;
     - the new `faqs` table (11 tables now);
     - API tests (`tests/api/`).
-- **Not built yet (Milestone 4):**
-  - JWT login and registration (`/auth/...`);
-  - authentication and role middleware (401/403);
-  - request-logging middleware (every request in `info.log`);
-  - connecting the frontend to the API (replacing `frontend/js/data/`), including the map on the Locations page.
-
-  Until then all endpoints are open.
+- **Milestone 4:**
+  - Built:
+    - JWT login and registration (`/auth/register`, `/auth/login`), own profile (`/users/me`, `/inquiries/mine`);
+    - `AuthMiddleware`, `RoleMiddleware`, `RequestLoggerMiddleware`, `ErrorHandlerMiddleware`, `CorsMiddleware`;
+    - access levels on every route (Swagger shows them);
+    - new tables `package_items` and `company_info` (13 tables);
+    - the frontend fully connected to the API: services layer, session, login/register, My account, admin dashboard with CRUD for every entity, role-based header and pages, `401` → login, `403` → "No access";
+    - the interactive map on the Locations page (Leaflet + Nominatim coordinates);
+    - browser tests against the test backend.
+- **Not built yet (Milestone 5):** deployment; any further form validations.

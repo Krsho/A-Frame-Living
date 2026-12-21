@@ -1,8 +1,14 @@
 RewriteEngine On
 
-# Never serve these folders directly: configuration (passwords), logs,
-# the database file and installed packages.
-RewriteRule ^(config|logs|database|vendor)(/|$) - [F,L]
+# Apache often does not pass the "Authorization: Bearer <token>" header on to PHP.
+# This copies it into a variable that PHP (and FlightPHP) can read.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Never serve these directly: configuration (passwords), logs, the database file,
+# installed packages and our own PHP classes. Only index.php may run.
+RewriteRule ^(config|logs|database|vendor|dao|exceptions|middleware|routes|services|utils)(/|$) - [F,L]
+RewriteRule ^(composer\.(json|lock)|docs/.*\.php)$ - [F,L]
 
 # Apache (e.g. XAMPP): send every request that is not a real file to index.php,
 # so FlightPHP can match it to a route (e.g. /houses/norway).

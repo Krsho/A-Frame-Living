@@ -1,27 +1,30 @@
 /*
  * House detail view for one model, e.g. #/houses/norway.
- * The slug from the URL selects the model from js/data/houses.js.
+ * The slug from the URL is sent to the API: GET /houses/norway returns the model
+ * with all photos and its completed projects. GET /houses gives the "other models".
  */
 
-import { houses, findHouse } from '../data/houses.js';
-import { locationsForModel } from '../data/locations.js';
+import { fetchHouse, fetchHouses } from '../services/houses.js';
+import { fetchPackages } from '../services/packages.js';
 import {
   escapeHtml, image, featureChips, priceBlock, packageCards, specLine, houseCard, pluralize, formatSize, formatMetres,
 } from '../components.js';
 import { openLightbox } from '../lightbox.js';
 
-export function initHouseDetail({ outlet, params }) {
-  const house = findHouse(params.slug);
+export async function initHouseDetail({ outlet, params }) {
+  const [house, allHouses, packages] = await Promise.all([fetchHouse(params.slug), fetchHouses(), fetchPackages()]);
   if (!house) return { notFound: true };
 
   outlet.querySelectorAll('[data-field="name"]').forEach((el) => (el.textContent = house.name));
   outlet.querySelector('[data-field="spec-line"]').textContent = specLine(house);
   outlet.querySelector('[data-field="summary"]').textContent = house.summary;
 
-  outlet.querySelector('[data-main-image]').innerHTML = photoButton(house.images[0], 0, true);
+  outlet.querySelector('[data-main-image]').innerHTML = house.images.length
+    ? photoButton(house.images[0], 0, true)
+    : image({ src: '', alt: house.name, eager: true });
   outlet.querySelector('[data-features]').innerHTML = featureChips(house);
-  outlet.querySelector('[data-prices]').innerHTML = priceBlock(house);
-  outlet.querySelector('[data-packages]').innerHTML = packageCards(house);
+  outlet.querySelector('[data-prices]').innerHTML = priceBlock(house, packages);
+  outlet.querySelector('[data-packages]').innerHTML = packageCards(packages, house);
 
   const inquireLink = outlet.querySelector('[data-inquire-link]');
   inquireLink.href = `#/contact?model=${encodeURIComponent(house.slug)}`;
@@ -41,9 +44,9 @@ export function initHouseDetail({ outlet, params }) {
   outlet.querySelector('[data-main-image]').addEventListener('click', openFromButton);
   outlet.querySelector('[data-gallery]').addEventListener('click', openFromButton);
 
-  outlet.querySelector('[data-other-houses]').innerHTML = houses
+  outlet.querySelector('[data-other-houses]').innerHTML = allHouses
     .filter((other) => other.slug !== house.slug)
-    .map(houseCard)
+    .map((other) => houseCard(other, packages))
     .join('');
 
   return { title: house.name };
@@ -63,15 +66,16 @@ function specList(house) {
   return items.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
 }
 
+/** The completed projects of this model (from GET /houses/{slug} -> projects). */
 function locationList(house) {
-  const locations = locationsForModel(house.slug);
-  if (locations.length === 0) {
+  const projects = house.projects;
+  if (projects.length === 0) {
     return `<p class="text-muted">No completed ${escapeHtml(house.name)} projects are listed yet.</p>`;
   }
-  const countries = [...new Set(locations.map((l) => l.country))].join(', ');
-  const items = locations.map((l) => `<li>${escapeHtml(l.city)}</li>`).join('');
+  const countries = [...new Set(projects.map((p) => p.country))].join(', ');
+  const items = projects.map((p) => `<li>${escapeHtml(p.city)}</li>`).join('');
   return `
-    <p>${pluralize(locations.length, 'completed project')} in ${escapeHtml(countries)}:</p>
+    <p>${pluralize(projects.length, 'completed project')} in ${escapeHtml(countries)}:</p>
     <ul class="location-list">${items}</ul>`;
 }
 

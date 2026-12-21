@@ -47,10 +47,8 @@
           <li><a href="#/faq" data-nav="faq">FAQ</a></li>
           <li><a href="#/contact" data-nav="contact">Contact</a></li>
         </ul>
-        <div class="site-nav__actions">
-          <a class="btn btn--ghost btn--sm" href="#/login" data-nav="login">Log in</a>
-          <a class="btn btn--primary btn--sm" href="#/contact">Inquire</a>
-        </div>
+        <!-- Filled in by js/app.js: "Log in", or the user's name and "Log out" (plus "Admin" for admins) -->
+        <div class="site-nav__actions" data-account-nav></div>
       </nav>
     </div>
   </header>
@@ -80,12 +78,8 @@
 
       <nav class="site-footer__col" aria-label="Models">
         <h2 class="site-footer__heading">Models</h2>
-        <ul>
-          <li><a href="#/houses/atlantic">Atlantic</a></li>
-          <li><a href="#/houses/norway">Norway</a></li>
-          <li><a href="#/houses/scandinavia">Scandinavia</a></li>
-          <li><a href="#/houses/continental">Continental</a></li>
-        </ul>
+        <!-- Filled in by js/app.js from the API (GET /houses) -->
+        <ul data-footer-models></ul>
       </nav>
 
       <nav class="site-footer__col" aria-label="Company">
@@ -98,13 +92,12 @@
         </ul>
       </nav>
 
-      <nav class="site-footer__col" aria-label="Demo views">
-        <h2 class="site-footer__heading">Demo views</h2>
+      <nav class="site-footer__col" aria-label="Your account">
+        <h2 class="site-footer__heading">Your account</h2>
         <ul>
           <li><a href="#/login">Log in</a></li>
           <li><a href="#/register">Register</a></li>
-          <li><a href="#/profile">User profile</a></li>
-          <li><a href="#/admin">Admin dashboard</a></li>
+          <li><a href="#/profile">My account</a></li>
         </ul>
       </nav>
     </div>

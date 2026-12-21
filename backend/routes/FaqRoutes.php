@@ -9,12 +9,12 @@ class FaqRoutes extends BaseRoutes
 {
     public static function register(): void
     {
-        Flight::route('GET /faqs', [self::class, 'getAll']);
-        Flight::route('GET /faqs/@id:[0-9]+', [self::class, 'getOne']);
-        Flight::route('POST /faqs', [self::class, 'create']);
-        Flight::route('PUT /faqs/@id:[0-9]+', [self::class, 'replace']);
-        Flight::route('PATCH /faqs/@id:[0-9]+', [self::class, 'patch']);
-        Flight::route('DELETE /faqs/@id:[0-9]+', [self::class, 'delete']);
+        self::route('GET /faqs', [self::class, 'getAll']);
+        self::route('GET /faqs/@id:[0-9]+', [self::class, 'getOne']);
+        self::route('POST /faqs', [self::class, 'create'], self::ADMIN);
+        self::route('PUT /faqs/@id:[0-9]+', [self::class, 'replace'], self::ADMIN);
+        self::route('PATCH /faqs/@id:[0-9]+', [self::class, 'patch'], self::ADMIN);
+        self::route('DELETE /faqs/@id:[0-9]+', [self::class, 'delete'], self::ADMIN);
     }
 
     private static function service(): FaqService

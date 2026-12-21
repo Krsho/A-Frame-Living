@@ -33,7 +33,7 @@ class FaqService extends BaseService
             ->string('link_label', max: 100)
             // Only links inside the site (#/...) or to http(s) pages; no "javascript:" links.
             ->string('link_url', max: 255, pattern: '~^(#/|https?://)\S*$~', patternMessage: 'Must start with #/ or http(s)://.')
-            ->integer('sort_order', min: 0, max: 1000)
+            ->integer('sort_order', min: 0, max: 1000, nullable: false)
             ->validate();
 
         return $clean;

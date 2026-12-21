@@ -49,7 +49,7 @@ class FeatureService extends BaseService
         if (isset($clean['name'])) {
             $existing = $this->dao->getByName($clean['name']);
             if ($existing !== null && (int) $existing['id'] !== $id) {
-                throw new ConflictException('A feature with this name already exists.');
+                throw new ConflictException('A feature with this name already exists.', 'name');
             }
         }
     }
