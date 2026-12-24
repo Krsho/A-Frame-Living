@@ -318,6 +318,7 @@ check('a guest inquiry has no user', array_key_exists('user_id', $inquiry ?? [])
 expect('status cannot be chosen when sending', 400, 'POST', '/inquiries', ['name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => 'Hello there!', 'status' => 'closed']);
 $bad = expect('invalid inquiry', 400, 'POST', '/inquiries', ['name' => 'A', 'email' => 'not-an-email', 'subject' => 'Hi', 'message' => 'short']);
 check('all four fields reported', count($bad['details'] ?? []) === 4, json_encode($bad['details'] ?? null));
+expect('a message of 2001 characters is too long', 400, 'POST', '/inquiries', ['name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => str_repeat('a', 2001)]);
 $bad = expect('user_id cannot be sent (it comes from the token)', 400, 'POST', '/inquiries', ['user_id' => 3, 'name' => 'X Y', 'email' => 'x@y.com', 'subject' => 'Hello', 'message' => 'Hello there!']);
 check('user_id reported as unknown field', isset($bad['details']['user_id']));
 expect('a guest cannot list inquiries', 401, 'GET', '/inquiries');

@@ -4,6 +4,7 @@
 # Real config files contain database passwords and must never be committed.
 # config.example.php (the template with placeholder values) IS committed.
 backend/config/config.php
+backend/config/config.production.php
 !backend/config/config.example.php
 .env
 .env.*
@@ -36,6 +37,11 @@ temp/
 # ----------------------------------------
 *.sql.gz
 *.dump
+
+# ----------------------------------------
+# Deployment copy (made by tools/build-deploy.php, contains the real config)
+# ----------------------------------------
+/deploy/
 
 # ----------------------------------------
 # Editor and OS files

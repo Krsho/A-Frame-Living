@@ -52,6 +52,12 @@ class GeocodingService
         }
         $url = rtrim($this->settings['base_url'], '/') . '/search?' . http_build_query($params);
 
+        // Some web hosts have PHP without the cURL extension: treat that like "service not available".
+        if (!function_exists('curl_init')) {
+            Logger::error('Nominatim request failed: the PHP extension "curl" is not enabled on this server.');
+            throw new ExternalServiceException(self::UNAVAILABLE_MESSAGE);
+        }
+
         $this->waitForRateLimit();
         $started = microtime(true);
 

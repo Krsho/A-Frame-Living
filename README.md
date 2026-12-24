@@ -1,6 +1,6 @@
 # A-Frame Living
 
-> **Status:** Milestone 4 – the frontend is fully connected to the REST API. Every page loads its data with AJAX requests (`fetch`), users register and log in with a JWT, the backend checks the token and the role in reusable middleware, every request is logged, admins manage all data in the dashboard, and the Locations page shows an interactive map built from the external API (OpenStreetMap Nominatim). Deployment follows in Milestone 5.
+> **Status:** Milestone 5 – every form is validated in the browser and again on the server, and the application is online at **https://aframeliving.alwaysdata.net/** (see [Deployed Application](#deployed-application)). The frontend is fully connected to the REST API. Every page loads its data with AJAX requests (`fetch`), users register and log in with a JWT, the backend checks the token and the role in reusable middleware, every request is logged, admins manage all data in the dashboard, and the Locations page shows an interactive map built from the external API (OpenStreetMap Nominatim).
 
 ## About
 
@@ -15,7 +15,7 @@ Model sizes, rooms, features, prices, footprints and completed locations were pr
 | Layer    | Technology                          |
 |----------|-------------------------------------|
 | Frontend | HTML, CSS, vanilla JavaScript (ES modules), AJAX with `fetch` |
-| Backend  | PHP 8 with the FlightPHP framework (layers: middleware → routes → services → DAOs) |
+| Backend  | PHP 8.4 with the FlightPHP framework (layers: middleware → routes → services → DAOs) |
 | Database | MySQL (MariaDB), accessed through PHP PDO |
 | API      | REST (JSON), documented with OpenAPI / Swagger |
 | Login    | JSON Web Tokens (HS256), signed and checked in `backend/utils/Jwt.php` |
@@ -26,7 +26,7 @@ No frontend frameworks, no build tools and no npm packages. The backend uses two
 ## Architecture
 
 - **Single-page application.** `frontend/index.html` loads once. A small hash router (`js/router.js`) watches the part of the URL after `#` (for example `#/houses/norway`). It loads the matching HTML fragment from `frontend/views/`, puts it into `<main>`, and runs that page's JavaScript, which loads its data from the API. The page never fully reloads.
-- **Frontend MVC.** Views (`js/views/`) never call `fetch` themselves. They call service functions in `js/services/`, and only `js/services/api.js` sends HTTP requests. It adds the JWT to every request, turns errors into messages, and sends the user to the login page on `401`. The API address is written once, in `js/config.js`.
+- **Frontend MVC.** Views (`js/views/`) never call `fetch` themselves. They call service functions in `js/services/`, and only `js/services/api.js` sends HTTP requests. It adds the JWT to every request, turns errors into messages, and sends the user to the login page on `401`. The API address is written once, in `js/config.js`. (`js/router.js` also uses `fetch`, but only to load the HTML templates in `views/`, never data.)
 - **No hard-coded data.** Models, prices, photos, packages and what they include, projects and locations, FAQ and the company contact details all come from the database through the API.
 - **Reusable components.** `js/components.js` builds shared pieces (house cards, price blocks, package cards, images with fallbacks). `js/validation.js` handles form validation (and shows the server's field errors), `js/lightbox.js` is the photo viewer, and `js/map.js` the map.
 - **Backend layers.** Every request goes through `backend/index.php` and flows in one direction:
@@ -40,6 +40,25 @@ No frontend frameworks, no build tools and no npm packages. The backend uses two
   - **Routes** (`backend/routes/`) say who may use each endpoint (`self::PUBLIC`, `OPTIONAL`, `USER` or `ADMIN`), read the request, call one service method and send JSON. They contain no SQL and no business rules.
   - **Services** (`backend/services/`) validate the data (`Validator.php`) and apply the business rules, e.g. a unique e-mail, or "a model with projects cannot be deleted". They are the only layer that calls DAOs.
   - **DAOs** (`backend/dao/`) are the only place where SQL runs, always with prepared statements.
+
+## Form Validation
+
+Every form is checked twice:
+
+1. **In the browser** (`frontend/js/validation.js`), so the user sees a message under the field at once and nothing is sent. Each form has a list of rules per field.
+2. **On the server** (`backend/services/Validator.php` and the services), because anyone can send a request without our pages. Wrong data gets `400` with one message per field (`409` for duplicates), and the frontend shows those messages under the same fields.
+
+| Kind of check | Examples |
+|---|---|
+| Required fields | name, e-mail, model, message, accepting the terms |
+| E-mail and phone format | register, My account, contact form, users, company |
+| Length | password 8–72 characters, message 10–2000, question 5–255 |
+| Numbers and ranges | bedrooms 0–20 (whole number), measurements 0.5–9999.99 m, position 0–1000, price not negative |
+| Format | slug (`norway-plus`), package code, photo path, link address (`#/…` or `https://…`) |
+| Password | at least one letter and one number, repeated correctly |
+| Connected fields | a link needs a text **and** an address; a new password must be repeated |
+| Dates | "Completed on" cannot be in the future |
+| Only the server knows | e-mail or slug already used, last admin account |
 
 ## Pages and Features
 
@@ -91,6 +110,7 @@ A-Frame-Living/
 │   ├── config/
 │   │   ├── config.example.php   # Settings template (committed)
 │   │   ├── config.php           # Your real settings incl. the JWT secret (git-ignored)
+│   │   ├── config.production.php # Settings of the deployed site (git-ignored)
 │   │   ├── AppConfig.php        # Reads config.php
 │   │   └── Database.php         # Creates the PDO connection
 │   ├── middleware/              # Auth (JWT), Role, RequestLogger, ErrorHandler, Cors
@@ -103,6 +123,8 @@ A-Frame-Living/
 │   ├── database/
 │   │   └── aframe_living.sql    # Database schema + sample data
 │   └── logs/                    # info.log and error.log (git-ignored)
+├── tools/
+│   └── build-deploy.php    # Prepares the files for the web host
 ├── tests/
 │   ├── e2e/                # Browser tests against the real backend (see tests/e2e/README.md)
 │   ├── dao/                # Database/DAO tests (PHP)
@@ -116,7 +138,7 @@ A-Frame-Living/
 
 ## Running the Application Locally
 
-You need the database (see [Database Setup](#database-setup)), the backend and the frontend. Run each server in its own terminal, from the project root.
+You need **PHP 8.4.1 or newer** (the Composer packages require it; the PHP inside XAMPP is often older, check with `php -v`), the database (see [Database Setup](#database-setup)), the backend and the frontend. Run each server in its own terminal, from the project root.
 
 1. **Install the Composer packages** once (and again whenever `composer.json` changes). You need [Composer](https://getcomposer.org/), and PHP's `openssl`, `curl` and `zip` extensions must be enabled in `php.ini`:
    ```
@@ -137,11 +159,11 @@ You need the database (see [Database Setup](#database-setup)), the backend and t
 
 Opening `index.html` directly from the file system does not work: browsers block loading the view files and JavaScript modules that way.
 
-The frontend finds the API through `frontend/js/config.js` (`http://localhost:8080`). If the backend runs elsewhere, change that one line.
+The frontend finds the API through `frontend/js/config.js`: `http://localhost:8080` on your PC, and the folder `api` next to `index.html` on a web host.
 
 ## Running the Tests
 
-All three test suites use a separate test database, `aframe_living_test`, built from the `.sql` file. Your `aframe_living` database is never changed. They need PHP 8 with `pdo_mysql` and `curl`, a running MySQL server, `backend/config/config.php` and `composer install` in `backend/`.
+All three test suites use a separate test database, `aframe_living_test`, built from the `.sql` file. Your `aframe_living` database is never changed. They need PHP 8.4 with `pdo_mysql` and `curl`, a running MySQL server, `backend/config/config.php` and `composer install` in `backend/`.
 
 **Browser tests (6 suites).** They also need Node.js 22+ and Microsoft Edge or Google Chrome:
 
@@ -283,7 +305,7 @@ Clients never see stack traces, SQL or file paths: unexpected errors return `{"e
 
 ## Database Setup
 
-You need MySQL or MariaDB (for example from **XAMPP**: start *MySQL* in the XAMPP Control Panel) and PHP 8 with the `pdo_mysql` extension.
+You need MySQL or MariaDB (for example from **XAMPP**: start *MySQL* in the XAMPP Control Panel) and PHP 8.4 with the `pdo_mysql` extension.
 
 1. **Import the database.** This creates the database `aframe_living` with all tables and sample data. Importing again resets it, so after updating the project (new tables in Milestone 4), import it again:
    - **phpMyAdmin:** open http://localhost/phpmyadmin, choose *Import*, select `backend/database/aframe_living.sql`, then *Go*.
@@ -304,7 +326,9 @@ You need MySQL or MariaDB (for example from **XAMPP**: start *MySQL* in the XAMP
 
 ## API Documentation
 
-With the backend running locally: **http://localhost:8080/docs/** (Swagger UI). The raw OpenAPI document is at http://localhost:8080/openapi.json. **TODO:** link to the deployed Swagger page (Milestone 5).
+With the backend running locally: **http://localhost:8080/docs/** (Swagger UI). The raw OpenAPI document is at http://localhost:8080/openapi.json.
+
+Deployed Swagger page: **https://aframeliving.alwaysdata.net/api/docs/**
 
 The document is generated from the `#[OA\...]` attributes next to each route in `backend/routes/`, so it always matches the code. The lock icons and the `401`/`403` answers are added automatically from each route's access level.
 
@@ -340,7 +364,25 @@ Status codes:
 
 ## Deployed Application
 
-**TODO:** link to the publicly hosted application (Milestone 5).
+- Application: **https://aframeliving.alwaysdata.net/**
+- Swagger: **https://aframeliving.alwaysdata.net/api/docs/**
+- Host: alwaysdata (free plan) with PHP 8.4 and MariaDB
+- Test accounts: see [Roles and Test Accounts](#roles-and-test-accounts)
+
+### Deploying
+
+The host needs PHP 8.4.1+ with `pdo_mysql` and `curl`, MySQL/MariaDB, Apache with `.htaccess` (`mod_rewrite`), and must allow `PUT`, `PATCH` and `DELETE` requests (some free hosts block them).
+
+On the host, the frontend is in the web folder and the backend in its subfolder `api`. Both have the same address, so no CORS settings are needed.
+
+1. **Database:** create an empty database and a database user in the control panel of the host.
+2. **Settings:** run `php tools/build-deploy.php`. The first run creates `backend/config/config.production.php` (git-ignored) with a new random JWT secret. Fill in the database host, name, user and password there.
+3. **Package:** run `php tools/build-deploy.php` again. It creates `deploy/www/` and `deploy/database.sql`.
+4. **Import** `deploy/database.sql` into the empty database (phpMyAdmin → select the database → *Import*). **Importing again deletes everything saved on the site.**
+5. **Upload** the contents of `deploy/www/` to the web folder of the host (e.g. with FileZilla over SFTP). Choose PHP 8.4 in the control panel and switch on "force HTTPS".
+6. **Map:** log in as admin on the deployed site and click "Look up 14 missing coordinates" under *Locations*. This also shows that the external API works there.
+
+To update the site later, repeat steps 3 and 5.
 
 ## Milestones
 
@@ -359,7 +401,11 @@ Status codes:
   - [x] JWT sent with every request; `401` → login page, `403` → "No access" page/message; role-based header and pages
   - [x] Interactive map on the Locations page (external API feature)
   - [x] New tables `package_items` and `company_info`; tests updated (browser, API, DAO)
-- [ ] **Milestone 5** – frontend validations, deployment
+- [x] **Milestone 5** – frontend MVC, validations, deployment
+  - [x] Only the service files communicate with the backend
+  - [x] Every form validated in the browser and on the server with the same rules
+  - [x] Deployment package (`tools/build-deploy.php`), tested on Apache
+  - [x] Application, database and external API running on the web host; live link above
 
 ## Authors
 

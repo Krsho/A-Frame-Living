@@ -33,11 +33,48 @@ export const maxLength = (max, message = `Please use at most ${max} characters.`
 
 /** The value must match a regular expression, e.g. pattern(/\d/, 'Include a number.') */
 export const pattern = (regex, message) => (value) =>
-  value === '' || regex.test(value) ? null : message;
+  value.trim() === '' || regex.test(value.trim()) ? null : message;
 
 /** The value must equal another field's value, e.g. matches('password', 'Passwords do not match.') */
 export const matches = (otherName, message) => (value, form) =>
   value === '' || value === fieldOf(form, otherName).value ? null : message;
+
+/** A number between min and max (both optional). whole = true also rejects 2.5. */
+export const numberBetween = (min, max, whole = false) => (value) => {
+  if (value.trim() === '') return null;
+  const number = Number(value);
+  if (Number.isNaN(number)) return 'Please enter a number.';
+  if (whole && !Number.isInteger(number)) return 'Please enter a whole number.';
+  if (min !== undefined && number < min) return `Please enter at least ${min}.`;
+  if (max !== undefined && number > max) return `Please enter at most ${max}.`;
+  return null;
+};
+
+/** A date (YYYY-MM-DD) that is today or earlier. Dates in this format can be compared as text. */
+export const notInFuture = (message = 'The date cannot be in the future.') => (value) => {
+  const now = new Date();
+  const twoDigits = (n) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`;
+  return value === '' || value <= today ? null : message;
+};
+
+/** This field must be filled in when the other one is, e.g. a link text needs a link address. */
+export const requiredWith = (otherName, message) => (value, form) =>
+  value.trim() === '' && fieldOf(form, otherName).value.trim() !== '' ? message : null;
+
+// Rules used by several forms. They are the same as in backend/services/Validator.php.
+
+/** max: 20 for a user's phone, 30 for the company's (the size of the database column). */
+export const phone = (max = 20) =>
+  pattern(new RegExp(`^\\+?[0-9 ()/-]{6,${max}}$`), 'Please enter a valid phone number, for example +387 61 123 456.');
+
+/** 8-72 characters with a letter and a number. An empty value is fine; add required() if it is not. */
+export const passwordRules = () => [
+  minLength(8, 'The password needs at least 8 characters.'),
+  maxLength(72, 'The password can have at most 72 characters.'),
+  pattern(/[A-Za-z]/, 'The password needs at least one letter.'),
+  pattern(/\d/, 'The password needs at least one number.'),
+];
 
 // ---------- Helpers ----------
 
@@ -54,7 +91,11 @@ function valueOf(field) {
 /** Checks one field, shows or clears its message, and returns the message (or null). */
 export function validateField(form, name, rules) {
   const field = fieldOf(form, name);
-  const message = rules.map((rule) => rule(valueOf(field), form)).find(Boolean) ?? null;
+  // badInput: something was typed that is not a number or date (e.g. "2-3"). The browser then
+  // reports an EMPTY value, so without this check the mistake would look like "nothing typed".
+  const message = field.validity?.badInput && rules.length > 0
+    ? 'Please enter a valid value.'
+    : rules.map((rule) => rule(valueOf(field), form)).find(Boolean) ?? null;
   const errorElement = document.getElementById(`${field.id}-error`);
 
   if (message) {
@@ -80,7 +121,7 @@ function renderSummary(summary, form, errors) {
     })
     .join('');
   const count = errors.length === 1 ? 'There is 1 problem' : `There are ${errors.length} problems`;
-  summary.innerHTML = `<p class="notice__title">${count} with your message:</p><ul>${items}</ul>`;
+  summary.innerHTML = `<p class="notice__title">${count}:</p><ul>${items}</ul>`;
   summary.hidden = false;
 }
 

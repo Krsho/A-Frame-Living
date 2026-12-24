@@ -493,7 +493,47 @@ This file records how AI tools were used in the A-Frame Living project. Entries 
 | In a window about 1000 px wide, the admin's "Log out" button was **cut off** in the header. | Screenshot in the browser | Below 1080 px the header shows the menu button instead |
 
 - **Result:** all 14 locations have coordinates, and the map shows them. API tests 307/307, DAO tests 104/104, browser tests 344/344.
-- **My review / changes:** TODO
+- **My review / changes:** I told the AI to commit and push after this, and created the pull request for Milestone 4 myself.
+
+## Milestone 5: Frontend Validations and Deployment
+
+### Summary
+
+**Tool:** Claude Code (model: Claude Opus 5.6) in the Claude desktop app.
+
+**What the AI was used for:**
+- checking the Milestone 5 requirements against the project;
+- adding the missing browser-side validations, with tests;
+- writing the deployment script and testing its result on a temporary Apache server;
+- comparing web hosts and updating the documentation.
+
+**What I did myself:** created the hosting account, typed the passwords (in the settings file and for the upload) and ran the upload command.
+
+**Most important prompt:** "Can you finish Milestone 5 so I can make the PR."
+
+**Cases where the AI was wrong or produced poor code** (code from earlier milestones, also written with AI):
+
+| # | What was wrong | How it was noticed | How it was fixed |
+|---|---|---|---|
+| 1 | Many admin forms checked **less in the browser than on the server**: 2.5 bedrooms, a phone number "abc", a password without a number, a wrong link address or a project completed in the future were only refused after sending. | Comparing every form in `js/views/` with the rules in `backend/services/` | The missing rules were added to `validation.js` and the forms. 14 new browser tests check them, and that nothing is sent |
+| 2 | A typing mistake in an optional number field (e.g. "2-3" as side room width) was treated as **empty and would have deleted the old value** without a message. For such input a browser reports an empty value. | Reading `readForm()` in `admin.js` together with the validation | `validateField()` checks the browser's `validity.badInput` first; browser test added |
+| 3 | On a server **without PHP's cURL extension**, a coordinate look-up crashed with a 500 error, although the external API must never break a request. All tests passed, because my PC has cURL. | Testing the deployment package on a separate Apache where cURL was not loaded | `GeocodingService` treats it like "service not available" (503, written to `error.log`) |
+| 4 | The README said "PHP 8", but the installed Composer packages need **PHP 8.4.1 or newer**. The site would not have started on a host with PHP 8.2. | Reading Composer's `platform_check.php` before choosing a host | README and `AGENTS.md` name the correct version |
+
+### Entry 13: Milestone 5 – validations and deployment package
+
+- **Date:** 2026-12-24
+- **Tool:** Claude Code (Claude Opus 5.6), Claude desktop app
+- **Prompt (summary):** "Can you finish Milestone 5 so I can make the PR."
+- **What the AI did:**
+  - Created the branch `milestone5` from `main`.
+  - **Frontend MVC:** checked that only `services/api.js` sends requests to the backend. The only other `fetch` is in the router and loads the HTML templates. Nothing had to be changed.
+  - **Validations:** new rules in `validation.js`, used in all forms. The longest contact message is now 2000 characters on the server too (it was 5000 there and 2000 in the browser).
+  - **Deployment:** `tools/build-deploy.php`; `config.js` finds the API by itself on the host; PHP warnings are never printed into the JSON answers.
+- **Mistakes / corrections:** see the table above.
+- **Result:** API tests 308/308, DAO tests 104/104, browser tests 359/359. The package was also checked on Apache with PHP 8.4: login, roles, POST/PUT/PATCH/DELETE, Swagger, blocked private files, and the external API (with the fake Nominatim).
+- **Deployment (https://aframeliving.alwaysdata.net):** I created the alwaysdata account, typed the passwords and ran the upload. The AI worked in the control panel in my browser (empty database, PHP 8.4, "force HTTPS"), wrote the upload command and checked the live site: pages, photos, login, roles, add/edit/delete, Swagger, blocked private files and the real Nominatim (all 14 locations found, the map shows its pins).
+- **My review / changes:** I asked for step-by-step help with the hosting, chose the free plan and did the steps that need my password myself. I will create the pull request myself.
 
 <!-- Copy the entry template below for each new AI interaction. -->
 

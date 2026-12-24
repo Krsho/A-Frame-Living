@@ -45,11 +45,11 @@ A-Frame Living is a web application for a company that builds A-frame houses in 
 | Path | Responsibility |
 |---|---|
 | `frontend/index.html` | The single page: header and navigation (`data-nav` attributes), `<main id="app">`, footer |
-| `frontend/js/config.js` | `API_BASE_URL` – the only place the API address is written (`window.APP_CONFIG` can override it; the browser tests do) |
+| `frontend/js/config.js` | `API_BASE_URL` – the only place the API address is written: `http://localhost:8080` on localhost, otherwise the folder `api` next to `index.html` (`window.APP_CONFIG` can override it; the browser tests do) |
 | `frontend/js/app.js` | Route table with access rules (`access: 'user' \| 'admin'`), header account buttons (change on log in/out), footer model links from the API |
 | `frontend/js/router.js` | Hash router. Supports `:params`, `?query`, `?section=<id>` (scrolls to an element), async `init()` (waits for API data), `{ notFound: true }` / `{ title }` returned from `init()`, `beforeEnter` guard (redirect to login / `forbidden` view). Sets `<main data-ready="true">` when a page is complete (the browser tests wait for it) |
 | `frontend/js/components.js` | Reusable HTML builders: `houseCard(house, packages)`, `priceBlock`, `packageCards(packages, house)`, `featureChips`, `statusBadge`, `image` (with placeholder fallback), `escapeHtml`, formatters |
-| `frontend/js/validation.js` | Form rules (`required`, `email`, `minLength`, `maxLength`, `pattern`, `matches`), `attachValidation()` and `showServerErrors()` (the API's `details` under the fields) |
+| `frontend/js/validation.js` | Form rules (`required`, `email`, `minLength`, `maxLength`, `pattern`, `matches`, `numberBetween`, `notInFuture`, `requiredWith`, `phone`, `passwordRules`), `attachValidation()` and `showServerErrors()` (the API's `details` under the fields) |
 | `frontend/js/lightbox.js` | Full-screen photo viewer (`<dialog>`) |
 | `frontend/js/map.js` | The map on the Locations page: loads Leaflet from cdnjs (with SRI `integrity`) and draws a pin per place |
 | `frontend/js/services/` | API layer. `api.js` (`apiRequest`, `ApiError`; adds the JWT, handles 401), `session.js` (token + user in localStorage), `auth.js`, and one file per entity (`houses.js` with the `toHouse()` adapter, `packages.js`, `projects.js`, `inquiries.js`, `users.js`, `content.js` for FAQ/features/company) |
@@ -77,12 +77,14 @@ HTTP request → middleware → routes → services → dao → MySQL
 | `backend/exceptions` | `HttpExceptions.php`: `ValidationException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `ConflictException` (409, optional field name for `details`), `ExternalServiceException` (503). |
 | `backend/utils`      | `Logger` (info.log / error.log) and `Jwt` (HS256 encode/decode with `hash_hmac`; rejects other algorithms, wrong signatures and expired tokens). No JWT library is installed. |
 | `backend/docs`       | Swagger UI page (`index.html`) and shared OpenAPI definitions (`OpenApiDefinitions.php`: schemas, common responses). swagger-php needs **one class per `#[OA\Schema]`**. `GET /openapi.json` (`routes/DocsRoutes.php`) generates the document. |
-| `backend/config`     | Configuration. `config.php` is git-ignored; `config.example.php` is the committed template. Sections: `db`, `jwt` (secret ≥ 32 chars, never the placeholder), `cors`, `nominatim`. `AppConfig.php` reads it (`AppConfig::get('nominatim')`); `Database.php` creates the single PDO connection. **Windows file names are case-insensitive:** never create a file whose name differs from an existing one only by case (e.g. `Config.php` next to `config.php`). |
+| `backend/config`     | Configuration. `config.php` is git-ignored; `config.example.php` is the committed template; `config.production.php` (git-ignored) holds the settings of the deployed site. Never print or commit `config.php` or `config.production.php`. Sections: `db`, `jwt` (secret ≥ 32 chars, never the placeholder), `cors`, `nominatim`. `AppConfig.php` reads it (`AppConfig::get('nominatim')`); `Database.php` creates the single PDO connection. **Windows file names are case-insensitive:** never create a file whose name differs from an existing one only by case (e.g. `Config.php` next to `config.php`). |
 | `backend/database`   | `aframe_living.sql`: schema + sample data. Re-import to reset the database.    |
 | `backend/logs`       | Runtime logs. Contents are git-ignored.                                        |
 | `backend/vendor`     | Composer packages (`flightphp/core`, `zircote/swagger-php`). Git-ignored; `composer.json` and `composer.lock` are committed. |
 
-Run the backend locally with `php -S localhost:8080 -t backend backend/index.php`; Swagger is at `http://localhost:8080/docs/`.
+Run the backend locally with `php -S localhost:8080 -t backend backend/index.php`; Swagger is at `http://localhost:8080/docs/`. The Composer packages need PHP 8.4.1+.
+
+**Deployment:** `php tools/build-deploy.php` copies the frontend to `deploy/www/` and the backend to `deploy/www/api/` (git-ignored), with `config.production.php` as `config.php`, and writes `deploy/database.sql`. A new backend folder or top-level file must be added to `$parts` in that script. Steps for the host are in the README. File names are case-sensitive there.
 
 **Adding a table:** add it to `backend/database/aframe_living.sql` and `docs/database-plan.md` (including the ERD). Then create a DAO that extends `BaseDao` and lists its writable columns, and add checks to `tests/dao/run-dao-tests.php`.
 
@@ -133,7 +135,7 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
 - `UserDao` never returns `password_hash`, except `getByEmailWithPassword()`, which is for login only.
 - Keep the connection settings in `Database.php`, including MySQL strict mode. Don't open PDO connections anywhere else.
 - Return JSON with appropriate HTTP status codes: 200, 201 (created), 400 (invalid data, with `details` per field), 401 (not logged in / bad token), 403 (role not allowed), 404, 409 (duplicate or still in use), 503 (external API down), 500.
-- Validate all input in the service layer with `Validator`. Unknown fields are rejected (400). PUT needs all required fields, PATCH only the sent ones.
+- Validate all input in the service layer with `Validator`. When a rule or limit changes, change it in the form too (`js/views/`), so browser and server have the same rules. Unknown fields are rejected (400). PUT needs all required fields, PATCH only the sent ones.
 - Routes don't catch exceptions: services throw `HttpException` subclasses, and `ErrorHandler` turns them into JSON. Never send stack traces, SQL or file paths to the client.
 - External API calls need a timeout, keep the HTTPS certificate check on (`CURLSSLOPT_NATIVE_CA`, never switch verification off), must log failures to `error.log` and calls to `info.log`, and must never break the request that triggered them (save without the external data instead).
 - Hash passwords with `password_hash()` and check them with `password_verify()`.
@@ -187,4 +189,8 @@ The planned schema (entities, columns, relationships, roles, draft ERD) is in `d
     - the frontend fully connected to the API: services layer, session, login/register, My account, admin dashboard with CRUD for every entity, role-based header and pages, `401` → login, `403` → "No access";
     - the interactive map on the Locations page (Leaflet + Nominatim coordinates);
     - browser tests against the test backend.
-- **Not built yet (Milestone 5):** deployment; any further form validations.
+- **Milestone 5:**
+  - Built:
+    - the same validation rules in the browser as on the server, in every form;
+    - the deployment package (`tools/build-deploy.php`), tested on Apache;
+    - the deployed site at https://aframeliving.alwaysdata.net (alwaysdata, PHP 8.4, MariaDB). Never run tests against it or change its data without asking.

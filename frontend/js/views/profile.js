@@ -10,7 +10,7 @@ import { fetchMe, updateMe } from '../services/users.js';
 import { fetchMyInquiries } from '../services/inquiries.js';
 import { updateSessionUser } from '../services/session.js';
 import { escapeHtml, statusBadge } from '../components.js';
-import { attachValidation, required, email, minLength, maxLength, pattern, matches, showServerErrors } from '../validation.js';
+import { attachValidation, required, email, maxLength, matches, phone, passwordRules, requiredWith, showServerErrors } from '../validation.js';
 
 // Form field name -> API field name
 const API_FIELDS = { firstName: 'first_name', lastName: 'last_name', email: 'email', phone: 'phone' };
@@ -48,14 +48,9 @@ function setUpForm(outlet, initialUser) {
       firstName: [required('Please enter your first name.'), maxLength(60)],
       lastName: [required('Please enter your last name.'), maxLength(60)],
       email: [required('Please enter your email address.'), email(), maxLength(150)],
-      phone: [pattern(/^\+?[\d\s()/-]{6,20}$/, 'Please enter a valid phone number, for example +387 61 123 456.')],
-      password: [
-        minLength(8, 'Your new password needs at least 8 characters.'),
-        maxLength(72),
-        pattern(/[A-Za-z]/, 'Your new password needs at least one letter.'),
-        pattern(/\d/, 'Your new password needs at least one number.'),
-      ],
-      passwordConfirm: [matches('password', 'The passwords do not match.')],
+      phone: [phone()],
+      password: passwordRules(), // empty = keep the old password
+      passwordConfirm: [requiredWith('password', 'Please repeat the new password.'), matches('password', 'The passwords do not match.')],
     },
     {
       summary: outlet.querySelector('[data-form-summary]'),
