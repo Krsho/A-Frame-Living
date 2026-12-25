@@ -241,7 +241,7 @@ class ProjectWithDetailsSchema
     new OA\Property(property: 'name', type: 'string', minLength: 2, maxLength: 120, example: 'Emir Hadžić'),
     new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 150, example: 'emir.hadzic@example.com'),
     new OA\Property(property: 'subject', type: 'string', minLength: 3, maxLength: 150, example: 'Inquiry about the Continental model'),
-    new OA\Property(property: 'message', type: 'string', minLength: 10, maxLength: 5000, example: 'Could you send me more information about the fireplace?'),
+    new OA\Property(property: 'message', type: 'string', minLength: 10, maxLength: 2000, example: 'Could you send me more information about the fireplace?'),
     new OA\Property(property: 'status', type: 'string', enum: ['new', 'in_progress', 'answered', 'closed'], description: 'Always "new" for a new inquiry; can be changed with PUT/PATCH', example: 'new'),
     new OA\Property(property: 'created_at', type: 'string', format: 'date-time', readOnly: true),
     new OA\Property(property: 'updated_at', type: 'string', format: 'date-time', readOnly: true),

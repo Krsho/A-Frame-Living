@@ -23,6 +23,10 @@ if (PHP_SAPI === 'cli-server') {
     }
 }
 
+// Never print PHP warnings into the answer: they would break the JSON and could show file
+// paths to visitors. (Exceptions are written to logs/error.log by ErrorHandlerMiddleware.)
+ini_set('display_errors', '0');
+
 require __DIR__ . '/vendor/autoload.php';
 
 // Local time for log entries and dates (PHP's default is UTC).

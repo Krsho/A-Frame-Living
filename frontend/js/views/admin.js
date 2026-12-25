@@ -24,7 +24,10 @@ import * as inquiryApi from '../services/inquiries.js';
 import * as userApi from '../services/users.js';
 import { getUser } from '../services/session.js';
 import { escapeHtml, formatPrice, statusBadge } from '../components.js';
-import { attachValidation, required, email, maxLength, minLength, pattern, showServerErrors } from '../validation.js';
+import {
+  attachValidation, required, email, maxLength, minLength, pattern, numberBetween,
+  notInFuture, requiredWith, phone, passwordRules, showServerErrors,
+} from '../validation.js';
 import { FAQ_CATEGORIES } from './faq.js';
 
 const INQUIRY_STATUSES = { new: 'New', in_progress: 'In progress', answered: 'Answered', closed: 'Closed' };
@@ -170,8 +173,9 @@ function confirmDelete(what, then) {
  * Opens the dialog with a form built from a list of fields.
  * @param {object} options
  *   title        dialog heading
- *   fields       [{ name, label, type, required, maxLength, min, max, step, options, help }]
- *                type: text | email | password | number | textarea | select | checkbox | checkboxes | date
+ *   fields       [{ name, label, type, required, minLength, maxLength, min, max, whole, options, help, rules }]
+ *                type: text | email | tel | password | number | textarea | select | checkbox | checkboxes | date
+ *                whole: true = only whole numbers; rules: extra rules from js/validation.js
  *   values       the current values (when editing), e.g. { name: 'Norway' }
  *   submitLabel  text of the save button
  *   onSubmit     async function(values) – saves through the API; throw to show an error
@@ -231,18 +235,9 @@ function rulesFor(field) {
   if (field.type === 'email') rules.push(email());
   if (field.maxLength) rules.push(maxLength(field.maxLength));
   if (field.minLength) rules.push(minLength(field.minLength));
-  if (field.type === 'number') {
-    rules.push((value) => {
-      if (value.trim() === '') return null;
-      const number = Number(value);
-      if (Number.isNaN(number)) return 'Please enter a number.';
-      if (field.min !== undefined && number < field.min) return `Please enter at least ${field.min}.`;
-      if (field.max !== undefined && number > field.max) return `Please enter at most ${field.max}.`;
-      return null;
-    });
-  }
+  if (field.type === 'number') rules.push(numberBetween(field.min, field.max, field.whole));
   if (field.pattern) rules.push(pattern(field.pattern, field.patternMessage));
-  return rules;
+  return [...rules, ...(field.rules ?? [])];
 }
 
 function fieldHtml(field, value) {
@@ -285,7 +280,7 @@ function fieldHtml(field, value) {
     }
     default: {
       const extra = field.type === 'number'
-        ? `step="${field.step ?? 'any'}" ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.max !== undefined ? `max="${field.max}"` : ''} inputmode="decimal"`
+        ? `step="${field.whole ? 1 : 'any'}" ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.max !== undefined ? `max="${field.max}"` : ''} inputmode="decimal"`
         : `${field.maxLength ? `maxlength="${field.maxLength}"` : ''} ${field.type === 'password' ? 'autocomplete="new-password"' : ''}`;
       input = `<input class="input" type="${field.type ?? 'text'}" value="${escapeHtml(current)}" ${common} ${extra}>`;
     }
@@ -341,14 +336,14 @@ const MODEL_FIELDS = [
   { name: 'name', label: 'Name', required: true, maxLength: 100 },
   { name: 'slug', label: 'Slug (used in the address, e.g. norway)', required: true, maxLength: 60, pattern: /^[a-z0-9]+(-[a-z0-9]+)*$/, patternMessage: 'Use lowercase letters, digits and dashes.' },
   { name: 'summary', label: 'Summary', type: 'textarea', maxLength: 2000 },
-  { name: 'area_m2', label: 'Living area (m²)', type: 'number', required: true, min: 1, max: 9999 },
-  { name: 'bedrooms', label: 'Bedrooms', type: 'number', required: true, min: 0, max: 20, step: 1 },
-  { name: 'bathrooms', label: 'Bathrooms', type: 'number', required: true, min: 0, max: 20, step: 1 },
-  { name: 'footprint_width_m', label: 'Footprint width (m)', type: 'number', required: true, min: 0.5 },
-  { name: 'footprint_length_m', label: 'Footprint length (m)', type: 'number', required: true, min: 0.5 },
-  { name: 'side_room_width_m', label: 'Side room width (m)', type: 'number', min: 0.5 },
-  { name: 'side_room_length_m', label: 'Side room length (m)', type: 'number', min: 0.5 },
-  { name: 'height_m', label: 'Height (m)', type: 'number', required: true, min: 0.5 },
+  { name: 'area_m2', label: 'Living area (m²)', type: 'number', required: true, min: 1, max: 9999.99 },
+  { name: 'bedrooms', label: 'Bedrooms', type: 'number', required: true, min: 0, max: 20, whole: true },
+  { name: 'bathrooms', label: 'Bathrooms', type: 'number', required: true, min: 0, max: 20, whole: true },
+  { name: 'footprint_width_m', label: 'Footprint width (m)', type: 'number', required: true, min: 0.5, max: 9999.99 },
+  { name: 'footprint_length_m', label: 'Footprint length (m)', type: 'number', required: true, min: 0.5, max: 9999.99 },
+  { name: 'side_room_width_m', label: 'Side room width (m)', type: 'number', min: 0.5, max: 9999.99 },
+  { name: 'side_room_length_m', label: 'Side room length (m)', type: 'number', min: 0.5, max: 9999.99 },
+  { name: 'height_m', label: 'Height (m)', type: 'number', required: true, min: 0.5, max: 9999.99 },
   { name: 'is_active', label: 'Visible on the website', type: 'checkbox' },
 ];
 
@@ -382,7 +377,7 @@ function renderModels() {
 /** The model form also contains its prices (one field per package) and its features. */
 function editModel(house) {
   const { packages, features } = page.data;
-  const priceFields = packages.map((p) => ({ name: `price_${p.id}`, label: `Price ${p.name} (EUR)`, type: 'number', min: 0, step: 1 }));
+  const priceFields = packages.map((p) => ({ name: `price_${p.id}`, label: `Price ${p.name} (EUR)`, type: 'number', min: 0, max: 99999999.99 }));
   const featureField = {
     name: 'feature_ids',
     label: 'Rooms and features',
@@ -459,9 +454,17 @@ async function managePhotos(house) {
     title: `Photos of ${house.name}`,
     extraHtml: `${list}<h3 class="admin-form__subtitle">Add a photo</h3>`,
     fields: [
-      { name: 'file_path', label: 'File path', required: true, maxLength: 255, help: 'The file must already be in frontend/assets/images/, e.g. assets/images/norway/norway1.JPG' },
+      {
+        name: 'file_path',
+        label: 'File path',
+        required: true,
+        maxLength: 255,
+        pattern: /^assets\/images\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*\.(jpe?g|png|webp)$/i,
+        patternMessage: 'Please enter an image path such as assets/images/norway/norway1.JPG.',
+        help: 'The file must already be in frontend/assets/images/, e.g. assets/images/norway/norway1.JPG',
+      },
       { name: 'alt_text', label: 'Description (alt text)', required: true, maxLength: 255 },
-      { name: 'sort_order', label: 'Position (0 = main photo)', type: 'number', min: 0, step: 1 },
+      { name: 'sort_order', label: 'Position (0 = main photo)', type: 'number', min: 0, max: 1000, whole: true },
     ],
     values: { file_path: `assets/images/${house.slug}/`, sort_order: photos.length ? Math.max(...photos.map((p) => p.sort_order)) + 1 : 0 },
     submitLabel: 'Add photo',
@@ -716,7 +719,7 @@ function editProject(project) {
       { name: 'model_id', label: 'Model', type: 'select', required: true, numeric: true, options: houses.map((h) => ({ value: h.id, label: h.name })) },
       { name: 'location_id', label: 'Location', type: 'select', required: true, numeric: true, options: locations.map((l) => ({ value: l.id, label: l.city })), help: 'A new place? Add it under Locations first.' },
       { name: 'setting', label: 'Setting (e.g. Mountain)', maxLength: 60 },
-      { name: 'completed_on', label: 'Completed on', type: 'date' },
+      { name: 'completed_on', label: 'Completed on', type: 'date', rules: [notInFuture()] },
     ],
     values: project ?? {},
     onSubmit: async (form) => {
@@ -813,7 +816,7 @@ function editUser(user) {
       { name: 'first_name', label: 'First name', required: true, maxLength: 60 },
       { name: 'last_name', label: 'Last name', required: true, maxLength: 60 },
       { name: 'email', label: 'Email', type: 'email', required: true, maxLength: 150 },
-      { name: 'phone', label: 'Phone', type: 'tel', maxLength: 20 },
+      { name: 'phone', label: 'Phone', type: 'tel', maxLength: 20, rules: [phone(20)] },
       { name: 'role', label: 'Role', type: 'select', required: true, options: [{ value: 'customer', label: 'Customer' }, { value: 'admin', label: 'Admin' }] },
       {
         name: 'password',
@@ -821,6 +824,7 @@ function editUser(user) {
         type: 'password',
         required: !user,
         maxLength: 72,
+        rules: passwordRules(),
         help: 'At least 8 characters with a letter and a number.',
       },
     ],
@@ -864,9 +868,17 @@ function editFaq(faq) {
       { name: 'category', label: 'Category', type: 'select', required: true, options: Object.entries(FAQ_CATEGORIES).map(([value, label]) => ({ value, label })) },
       { name: 'question', label: 'Question', required: true, minLength: 5, maxLength: 255 },
       { name: 'answer', label: 'Answer', type: 'textarea', required: true, minLength: 5, maxLength: 5000 },
-      { name: 'link_label', label: 'Link text', maxLength: 100 },
-      { name: 'link_url', label: 'Link address', maxLength: 255, help: 'A page of this site such as #/contact, or a full https:// address. Fill in both link fields or neither.' },
-      { name: 'sort_order', label: 'Position in the category', type: 'number', min: 0, step: 1 },
+      { name: 'link_label', label: 'Link text', maxLength: 100, rules: [requiredWith('link_url', 'Please also fill in the link text.')] },
+      {
+        name: 'link_url',
+        label: 'Link address',
+        maxLength: 255,
+        pattern: /^(#\/|https?:\/\/)\S*$/,
+        patternMessage: 'The address must start with #/ or https://.',
+        rules: [requiredWith('link_label', 'Please also fill in the link address.')],
+        help: 'A page of this site such as #/contact, or a full https:// address. Fill in both link fields or neither.',
+      },
+      { name: 'sort_order', label: 'Position in the category', type: 'number', min: 0, max: 1000, whole: true },
     ],
     values: faq ?? {},
     onSubmit: async (form) => {
@@ -908,7 +920,7 @@ function editCompany() {
     fields: [
       { name: 'name', label: 'Company name', required: true, maxLength: 100 },
       { name: 'email', label: 'Email', type: 'email', required: true, maxLength: 150 },
-      { name: 'phone', label: 'Phone', type: 'tel', required: true, maxLength: 30 },
+      { name: 'phone', label: 'Phone', type: 'tel', required: true, maxLength: 30, rules: [phone(30)] },
       { name: 'city', label: 'City', required: true, maxLength: 100 },
       { name: 'country', label: 'Country', required: true, maxLength: 100 },
       { name: 'hours_weekdays', label: 'Opening hours Monday – Friday', maxLength: 60, help: 'e.g. 8:00 – 16:00; leave empty if closed' },

@@ -11,7 +11,7 @@
  * and its messages (e.g. "e-mail already exists") are shown under the fields.
  */
 
-import { attachValidation, required, email, minLength, maxLength, pattern, matches, showServerErrors } from '../validation.js';
+import { attachValidation, required, email, maxLength, matches, phone, passwordRules, showServerErrors } from '../validation.js';
 import { login, register } from '../services/auth.js';
 import { getUser } from '../services/session.js';
 import { escapeHtml } from '../components.js';
@@ -32,8 +32,8 @@ export function initLogin({ outlet, query }) {
   attachValidation(
     form,
     {
-      email: [required('Please enter your email address.'), email()],
-      password: [required('Please enter your password.')],
+      email: [required('Please enter your email address.'), email(), maxLength(150)],
+      password: [required('Please enter your password.'), maxLength(72)],
     },
     {
       summary: outlet.querySelector('[data-form-summary]'),
@@ -67,14 +67,8 @@ export function initRegister({ outlet }) {
       firstName: [required('Please enter your first name.'), maxLength(60)],
       lastName: [required('Please enter your last name.'), maxLength(60)],
       email: [required('Please enter your email address.'), email(), maxLength(150)],
-      phone: [pattern(/^\+?[\d\s()/-]{6,20}$/, 'Please enter a valid phone number, for example +387 61 123 456.')],
-      password: [
-        required('Please choose a password.'),
-        minLength(8, 'Your password needs at least 8 characters.'),
-        maxLength(72, 'Your password can have at most 72 characters.'),
-        pattern(/[A-Za-z]/, 'Your password needs at least one letter.'),
-        pattern(/\d/, 'Your password needs at least one number.'),
-      ],
+      phone: [phone()],
+      password: [required('Please choose a password.'), ...passwordRules()],
       passwordConfirm: [required('Please repeat your password.'), matches('password', 'The passwords do not match.')],
       terms: [required('Please accept this to create an account.')],
     },

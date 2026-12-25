@@ -54,7 +54,7 @@ class InquiryService extends BaseService
             ->string('name', required: true, min: 2, max: 120)
             ->email('email', required: true)
             ->string('subject', required: true, min: 3, max: 150)
-            ->string('message', required: true, min: 10, max: 5000);
+            ->string('message', required: true, min: 10, max: 2000);
 
         // The status can only be changed later (by the admin), not chosen when sending.
         if ($id !== null) {

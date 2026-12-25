@@ -88,6 +88,9 @@ await typeInto('profile-email', 'ana.kovac@example.com');
 await typeInto('profile-password', 'short');
 await click('[data-profile-form] [type="submit"]'); await b.wait(150);
 check('profile: new password is checked (at least 8 characters)', (await errorOf('profile-password')).includes('at least 8'));
+await typeInto('profile-password', 'NewSecret123');
+await click('[data-profile-form] [type="submit"]'); await b.wait(150);
+check('profile: a new password must be repeated', (await errorOf('profile-password-confirm')).includes('repeat'), await errorOf('profile-password-confirm'));
 await typeInto('profile-password', '');
 
 await click('[data-profile-inquiries] a'); await b.waitForNavigation();
@@ -230,6 +233,46 @@ await waitUntil(`document.querySelector('[data-admin-status]').textContent === '
 check('admin: a question without a position can be saved', !(await dialogOpen()) && (await text('#admin-faqs tbody')).includes('Is an empty position allowed?'), await text('[data-admin-dialog] [data-form-status]'));
 await ev(`[...document.querySelectorAll('#admin-faqs tbody tr')].find(tr => tr.textContent.includes('Is an empty position allowed?')).querySelector('.btn--danger').click()`);
 await waitUntil(`document.querySelector('[data-admin-status]').textContent === 'Question deleted.'`);
+
+// Browser-side checks of the admin forms (Milestone 5): the same rules as in the backend.
+// Every wrong value must be stopped in the browser, so no request that changes data may be sent.
+await ev(`(() => { window.sentChanges = []; const original = window.fetch; window.fetch = (url, options) => {
+  if (options?.method && options.method !== 'GET') window.sentChanges.push(options.method + ' ' + url);
+  return original(url, options);
+}; })()`);
+const expectFieldError = async (name, field, value, part) => {
+  await typeInto(`admin-field-${field}`, value);
+  await submitDialog(); await b.wait(100);
+  const message = await errorOf(`admin-field-${field}`);
+  check(`admin form: ${name}`, (await dialogOpen()) && message.includes(part), message);
+};
+await rowButton('admin-models', 'Norway', 'Edit'); await b.wait(150);
+await expectFieldError('bedrooms must be a whole number', 'bedrooms', '2.5', 'whole number');
+await expectFieldError('bedrooms must be in range', 'bedrooms', '21', 'at most 20');
+await expectFieldError('a typing mistake in a number is not treated as empty', 'side_room_width_m', '2-3', 'valid value');
+await expectFieldError('a price cannot be negative', 'price_1', '-1', 'at least 0');
+await expectFieldError('slug format', 'slug', 'Norway House', 'lowercase');
+await click('[data-dialog-close]');
+await rowButton('admin-models', 'Norway', 'Photos'); await waitUntil(`document.querySelector('[data-admin-dialog]').open`);
+await expectFieldError('photo path must be an image in assets/images', 'file_path', '../secret.txt', 'image path');
+await click('[data-dialog-close]');
+await click('#admin-projects [data-tool]'); await b.wait(150);
+await ev(`document.getElementById('admin-field-completed_on').value = '2999-01-01'`);
+await submitDialog(); await b.wait(100);
+check('admin form: a completed project cannot be in the future', (await errorOf('admin-field-completed_on')).includes('future'));
+await click('[data-dialog-close]');
+await click('#admin-users [data-tool]'); await b.wait(150);
+await expectFieldError('user phone format', 'phone', 'abc', 'valid phone');
+await expectFieldError('user password needs a number', 'password', 'longpassword', 'one number');
+await expectFieldError('user e-mail format', 'email', 'nobody', 'valid email');
+await click('[data-dialog-close]');
+await click('#admin-faqs [data-tool]'); await b.wait(150);
+await typeInto('admin-field-link_label', 'More');
+await expectFieldError('a link text needs a link address', 'link_url', '', 'link address');
+await expectFieldError('no javascript: links', 'link_url', 'javascript:alert(1)', 'must start with');
+await expectFieldError('position has a maximum', 'sort_order', '1001', 'at most 1000');
+await click('[data-dialog-close]');
+check('admin form: no wrong value was sent to the API', JSON.stringify(await ev('window.sentChanges')) === '[]', JSON.stringify(await ev('window.sentChanges')));
 
 // Delete it again (the confirm() box is answered with OK by the test helper)
 await rowButton('admin-features', 'Sauna', 'Delete');
